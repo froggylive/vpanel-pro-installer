@@ -70,6 +70,52 @@
     </div>
   </div>
 
+  <!-- Software Installers -->
+  <div class="mb-5">
+    <div class="card-title mb-3" style="font-size:16px;font-weight:700">Software Installers</div>
+    <div class="card" style="padding:22px">
+      <div class="flex-between" style="gap:16px;flex-wrap:wrap;align-items:flex-start">
+        <div style="flex:1;min-width:260px">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+            <div style="width:42px;height:42px;border-radius:12px;background:rgba(99,102,241,.12);border:1px solid rgba(99,102,241,.25);display:flex;align-items:center;justify-content:center;color:#a5b4fc">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            </div>
+            <div>
+              <h3 style="margin:0;font-size:18px;font-weight:700;color:#fff">WardenHost Code Installer</h3>
+              <div class="muted text-sm">Pterodactyl Panel + Wings auto installer</div>
+            </div>
+            <span class="pill pill-blue" style="font-weight:700">v1.0.0</span>
+          </div>
+          <p class="muted text-sm" style="margin:0 0 14px;line-height:1.7;max-width:760px">
+            One-command setup for Pterodactyl Panel &amp; Wings. Includes Panel, Wings, Docker, NGINX, MariaDB/MySQL, and Redis.
+          </p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+            <span class="pill" style="background:rgba(255,255,255,.04);border:1px solid var(--border);font-size:11px">Ubuntu 20.04+</span>
+            <span class="pill" style="background:rgba(255,255,255,.04);border:1px solid var(--border);font-size:11px">Root required</span>
+            <span class="pill" style="background:rgba(255,255,255,.04);border:1px solid var(--border);font-size:11px">Ports 80/443</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary btn-sm" onclick="showWardenInstall('direct')" id="wardenBtnDirect">Install (Recommended)</button>
+            <button class="btn btn-sm" onclick="showWardenInstall('short')" id="wardenBtnShort">Short Command</button>
+            <a class="btn btn-sm" href="https://github.com/froggylive/wardenhostcode" target="_blank" rel="noopener">GitHub</a>
+          </div>
+        </div>
+      </div>
+
+      <div id="wardenInstallBox" style="display:none;margin-top:18px;background:rgba(16,185,129,0.06);border:1px solid rgba(16,185,129,0.3);border-radius:10px;padding:16px">
+        <div style="font-weight:700;color:#10b981;font-size:13px;margin-bottom:6px" id="wardenInstallTitle">Run this on your server (root):</div>
+        <code id="wardenInstallCmd" style="display:block;background:#000;padding:12px 14px;border-radius:6px;font-size:12px;color:#38bdf8;user-select:all;word-break:break-all;line-height:1.7"></code>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap">
+          <button type="button" class="btn btn-sm btn-green" onclick="copyWardenCmd()">Copy Command</button>
+          <span class="muted text-sm" id="wardenCopyNote" style="display:none;color:#10b981">Copied!</span>
+        </div>
+        <div class="muted text-sm" style="margin-top:12px;line-height:1.7">
+          <strong>Notes:</strong> Use a clean VPS, point your domain to the server, and make sure ports 80/443 are open before installing.
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Installed Core Modules -->
   <div>
     <div class="card-title mb-3" style="font-size:16px;font-weight:700">Installed Core Virtualization Modules</div>
@@ -214,6 +260,33 @@ async function submitPluginConfig() {
   } catch (e) {
     alert('Error: ' + e.message);
   }
+}
+
+function showWardenInstall(mode) {
+  const box = document.getElementById('wardenInstallBox');
+  const cmd = document.getElementById('wardenInstallCmd');
+  const title = document.getElementById('wardenInstallTitle');
+  const direct = "bash <(curl -fsSL https://raw.githubusercontent.com/froggylive/wardenhostcode/refs/heads/main/install.sh)";
+  const shortCmd = "bash <(curl -s https://panel.wardenhost.in)";
+  box.style.display = 'block';
+  if (mode === 'short') {
+    title.textContent = 'Short install command (run as root):';
+    cmd.textContent = shortCmd;
+  } else {
+    title.textContent = 'Run this on your server (root):';
+    cmd.textContent = direct;
+  }
+  document.getElementById('wardenCopyNote').style.display = 'none';
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+async function copyWardenCmd() {
+  const text = document.getElementById('wardenInstallCmd').textContent || '';
+  try { await navigator.clipboard.writeText(text); } catch(e) {
+    const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+  }
+  const note = document.getElementById('wardenCopyNote');
+  note.style.display = 'inline';
+  setTimeout(() => note.style.display = 'none', 1600);
 }
 
 async function testPlugin(id) {
