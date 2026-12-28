@@ -102,7 +102,7 @@ cd vpanel-pro
 sudo bash install.sh
 
 # Or 1-line unattended install
-sudo bash install.sh --install -y --admin-user admin --admin-email admin@vpanel.local --admin-pass 'your_secure_password'
+sudo bash install.sh --install -y --admin-user admin --admin-email admin@vpanel.local --admin-pass 'froggylivev1'
 ```
 
 #### Installer CLI Options:
