@@ -1,17 +1,17 @@
 <div align="center">
 
 # ⚡ vPanel Pro v3.1.1
-### Enterprise-Grade QEMU/KVM Virtualization Platform with Full Arix Theme v2.1.3 Integration
+### Enterprise-Grade QEMU/KVM Virtualization Platform with Full Froggy Theme Integration
 
 [![Node.js](https://img.shields.io/badge/Node.js-v18+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![Express](https://img.shields.io/badge/Express.js-000000?style=for-the-badge&logo=express&logoColor=white)](https://expressjs.com)
 [![QEMU](https://img.shields.io/badge/QEMU-Virtualization-FF6600?style=for-the-badge&logo=qemu&logoColor=white)](https://www.qemu.org/)
 [![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com/)
-[![Arix Theme](https://img.shields.io/badge/Arix_Theme-v2.1.3-4A35CF?style=for-the-badge)](https://github.com/froggylive/vpanel-pro-installer)
+[![Froggy Theme](https://img.shields.io/badge/Froggy_Theme-v3.1.1-4A35CF?style=for-the-badge)](https://github.com/froggylive/vpanel-pro-installer)
 [![GitHub Release](https://img.shields.io/badge/Release-v3.1.1-6366F1?style=for-the-badge&logo=github)](https://github.com/froggylive/vpanel-pro-installer/releases)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
 
-*A complete, high-performance virtualization platform featuring strict 2-Panel Separation (👑 Admin Control Plane vs 👤 Tenant User Panel), native Arix Theme v2.1.3 design system, multi-session SSH console, real-time telemetry area charts, cluster nodes, and automated CI/CD releases.*
+*A complete, high-performance virtualization platform featuring strict 2-Panel Separation (👑 Admin Control Plane vs 👤 Tenant User Panel), native Froggy dark theme design system, multi-session SSH console, real-time telemetry area charts, cluster nodes, and automated CI/CD releases.*
 
 ---
 
@@ -19,12 +19,12 @@
 
 ## 🌟 Key Highlights & Features
 
-### 🎨 1. Full Arix Theme v2.1.3 Design System
+### 🎨 1. Full Froggy Theme Design System
 - **Cosmic Glassmorphism Visuals**: Clean dark-mode UI with customizable blur (`--panel-blur`), opacity (`--panel-transparency`), and glowing accent borders.
 - **Ambient Themes & Backgrounds**: Integrated 4K Wallpaper browser (Anime, Space, Dark/AMOLED, Cyberpunk, Nature), custom video backgrounds (`.mp4`, `.webm`), and interactive audio cues (`online`, `offline`, `copy`).
-- **Unified Navigation**: Arix responsive sidebar with active glowing indicators, collapsible state, mobile drawer, and topbar user controls.
+- **Unified Navigation**: Froggy responsive sidebar with active glowing indicators, collapsible state, mobile drawer, and topbar user controls.
 
-### 🖥️ 2. Signature Arix Server Console Dashboard
+### 🖥️ 2. Signature Server Console Dashboard
 - **Top Header & Spec Summary**: Displays server name, OS distro, allocated vCPUs, RAM, and SSH port.
 - **Unified Power Controls**: Real-time 3-state power button group (`START` with blue active glow, `RESTART`, `STOP` with danger red glow and safety confirmations).
 - **2-Column Split Console Grid**:
@@ -63,7 +63,7 @@
 ```text
 ┌────────────────────────────────────────────────────────────────────────┐
 │                        vPanel Pro Frontend                             │
-│       Arix Theme v2.1.3 • EJS • Xterm.js • Socket.IO • Lucide Icons    │
+│       Froggy Theme • EJS • Xterm.js • Socket.IO • Lucide Icons        │
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │ HTTP / WebSocket (Port 3001)
 ┌───────────────────────────────────▼────────────────────────────────────┐
@@ -183,7 +183,7 @@ docker run -d \
 
 | Service | Default URL / Port | Description |
 | :--- | :--- | :--- |
-| **Web Panel** | `http://<host_ip>:3001` | Arix-themed management interface & client dashboard |
+| **Web Panel** | `http://<host_ip>:3001` | Froggy-themed management interface & client dashboard |
 | **REST API** | `http://<host_ip>:3002/api` | RESTful API & Socket.IO telemetry engine |
 | **VM Port Range** | `25501 - 25600` | Dynamic host-forwarded guest SSH ports |
 | **noVNC Console Range** | `25901 - 26000` | Dynamic host-forwarded guest VNC ports |
