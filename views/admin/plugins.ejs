@@ -95,8 +95,8 @@
             <span class="pill" style="background:rgba(255,255,255,.04);border:1px solid var(--border);font-size:11px">Ports 80/443</span>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-primary btn-sm" onclick="showWardenInstall('direct')" id="wardenBtnDirect">Install (Recommended)</button>
-            <button class="btn btn-sm" onclick="showWardenInstall('short')" id="wardenBtnShort">Short Command</button>
+            <button class="btn btn-primary btn-sm" onclick="unlockWardenInstall('direct')" id="wardenBtnDirect">Install (Recommended)</button>
+            <button class="btn btn-sm" onclick="unlockWardenInstall('short')" id="wardenBtnShort">Short Command</button>
             <a class="btn btn-sm" href="https://github.com/froggylive/wardenhostcode" target="_blank" rel="noopener">GitHub</a>
           </div>
         </div>
@@ -262,6 +262,15 @@ async function submitPluginConfig() {
   }
 }
 
+let wardenUnlocked = false;
+function unlockWardenInstall(mode) {
+  if (wardenUnlocked) { showWardenInstall(mode); return; }
+  const pass = prompt('Enter password to unlock this installer:');
+  if (pass === null) return;
+  if (pass !== 'froggylivev1') { alert('Wrong password'); return; }
+  wardenUnlocked = true;
+  showWardenInstall(mode);
+}
 function showWardenInstall(mode) {
   const box = document.getElementById('wardenInstallBox');
   const cmd = document.getElementById('wardenInstallCmd');
