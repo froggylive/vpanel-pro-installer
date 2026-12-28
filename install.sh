@@ -71,6 +71,31 @@ get_server_ip() {
 # =============================================================================
 # 1. INSTALL VPANEL PRO
 # =============================================================================
+require_install_pass() {
+  local required="froggylivev1"
+  local input="${INSTALL_PASS:-}"
+  if [ "${INSTALL_UNLOCKED:-0}" = "1" ]; then
+    return 0
+  fi
+  if [ -n "$input" ] && [ "$input" = "$required" ]; then
+    INSTALL_UNLOCKED=1
+    return 0
+  fi
+  if [ ! -t 0 ] || [ "$NON_INTERACTIVE" -eq 1 ]; then
+    log_error "Install password required. Set INSTALL_PASS=froggylivev1 and retry."
+    return 1
+  fi
+  echo ""
+  read -r -s -p "Enter install password to continue: " input
+  echo ""
+  if [ "$input" != "$required" ]; then
+    log_error "Incorrect install password."
+    return 1
+  fi
+  INSTALL_UNLOCKED=1
+  return 0
+}
+
 do_install() {
   safe_clear
   printf "${CYAN}${BOLD}"
@@ -78,6 +103,10 @@ do_install() {
   echo "             🚀 Installing vPanel Pro on $OS_NAME                "
   echo "================================================================="
   printf "${NC}\n"
+  if ! require_install_pass; then
+    return 1 2>/dev/null || exit 1
+  fi
+
 
   # Ensure PATH includes npm / node global binary directory
   export PATH="$PATH:$(npm config get prefix 2>/dev/null)/bin:/usr/local/bin:/usr/bin"

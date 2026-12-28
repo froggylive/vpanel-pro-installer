@@ -95,14 +95,14 @@
 
 ```bash
 # Clone the repository
-git clone https://github.com/froggylive/vpanel-pro-installer.git
+git clone https://github.com/froggylive/vpanel-pro-installer.git vpanel-pro
 cd vpanel-pro
 
-# Interactive installation wizard
+# Interactive installation wizard (will ask for install password)
 sudo bash install.sh
 
 # Or 1-line unattended install
-sudo bash install.sh --install -y --admin-user admin --admin-email admin@vpanel.local --admin-pass 'froggylivev1'
+sudo INSTALL_PASS=froggylivev1 bash install.sh --install -y --admin-user admin --admin-email admin@vpanel.local --admin-pass 'froggylivev1'
 ```
 
 #### Installer CLI Options:
