@@ -1,9 +1,9 @@
 <%- include('../partials/head', { title: 'Settings Management' }) %>
 <%- include('../partials/ambient') %>
+<%- include('../partials/sidebar') %>
 <div class="main-wrap">
 <%- include('../partials/topbar') %>
 <main class="content">
-<%- include('../partials/sidebar') %>
 
 <style>
 .wall-card-modern {
@@ -549,23 +549,26 @@
   <!-- ============ VM DEFAULTS ============ -->
   <div class="tab-pane" id="tab-vms" style="display:none">
     <div class="card">
-      <div class="card-t">VM Defaults</div>
+      <div class="card-t" style="margin-bottom:20px">VM Defaults</div>
       <form method="post" action="/admin/settings/general">
-        <div class="form-row-4">
+        <div class="form-row">
           <div class="form-group"><label>Auto SSH Port Range (min)</label><input name="vm.auto_port_min" value="<%= all['vm.auto_port_min'] || '25501' %>"/></div>
           <div class="form-group"><label>Auto SSH Port Range (max)</label><input name="vm.auto_port_max" value="<%= all['vm.auto_port_max'] || '25600' %>"/></div>
+        </div>
+        <div class="form-row">
           <div class="form-group"><label>Auto VNC Port Range (min)</label><input name="vm.vnc_port_min" value="<%= all['vm.vnc_port_min'] || '25901' %>"/></div>
           <div class="form-group"><label>Auto VNC Port Range (max)</label><input name="vm.vnc_port_max" value="<%= all['vm.vnc_port_max'] || '26000' %>"/></div>
         </div>
-        <div class="form-row-4">
+        <div class="form-row">
           <div class="form-group"><label>Agent Port Range (min)</label><input name="vm.agent_port_min" value="<%= all['vm.agent_port_min'] || '26101' %>"/></div>
           <div class="form-group"><label>Agent Port Range (max)</label><input name="vm.agent_port_max" value="<%= all['vm.agent_port_max'] || '26200' %>"/></div>
-          <div class="form-group"><label>Default OS</label><input name="vm.default_os" value="<%= all['vm.default_os'] || 'Ubuntu 24.04' %>"/></div>
-          <div class="form-group"></div>
         </div>
-        <div class="form-hint mb-2">VNC ports feed the graphical noVNC console; agent ports feed the File Manager (vPanel agent installed in the VM).</div>
-        <div class="form-row-3">
+        <p class="hint" style="margin-top:-4px;margin-bottom:20px">VNC ports feed the graphical noVNC console; agent ports feed the File Manager (vPanel agent installed in the VM).</p>
+        <div class="form-row">
+          <div class="form-group"><label>Default OS</label><input name="vm.default_os" value="<%= all['vm.default_os'] || 'Ubuntu 24.04' %>"/></div>
           <div class="form-group"><label>Default Memory (MB)</label><input name="vm.default_memory" value="<%= all['vm.default_memory'] || '2048' %>"/></div>
+        </div>
+        <div class="form-row">
           <div class="form-group"><label>Default CPUs</label><input name="vm.default_cpus" value="<%= all['vm.default_cpus'] || '2' %>"/></div>
           <div class="form-group"><label>Default Disk</label><input name="vm.default_disk" value="<%= all['vm.default_disk'] || '20G' %>"/></div>
         </div>

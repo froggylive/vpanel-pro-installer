@@ -1,30 +1,5 @@
-<div class="grid g-2">
-  <div class="card"><div class="card-h"><div class="card-t">Power & Boot</div></div><div class="card-b">
-    <div class="kv"><span class="k">Status</span><span class="v"><span class="badge <%= currentVm.status==='running'?'badge-green':currentVm.status==='suspended'?'badge-red':'badge-gray' %>"><%= currentVm.status %></span></span></div>
-    <div class="kv"><span class="k">Start on boot</span><span class="v"><%= currentVm.autoboot ? 'Enabled' : 'Disabled' %></span></div>
-    <div class="hint">Use power controls above. Reinstall and destructive actions require confirmation.</div>
-  </div></div>
-  <div class="card"><div class="card-h"><div class="card-t">Reinstall OS</div></div><div class="card-b">
-    <p class="muted" style="font-size:13px;margin-top:0">Reinstalling erases all data on the Server disk. Back up important data first.</p>
-    <div class="field"><label class="label">Operating System</label><select id="reOs" class="input"><% osList.forEach(o=>{ %><option value="<%=o[0]%>"><%=o[0]%></option><% }) %></select></div>
-    <button class="btn btn-danger" onclick="reinstall()">Reinstall Server</button>
-  </div></div>
-  <div class="card"><div class="card-h"><div class="card-t">Virtualization & CPU</div></div><div class="card-b">
-    <p class="muted" style="font-size:13px;margin-top:0">Changes apply after reboot. <b>KVM</b> needs <code>/dev/kvm</code> on the node. <b>QEMU</b> is software emulation (slower, works everywhere). <b>LXC</b> uses Docker/LXC container runtime on the node for lightweight VPS containers.</p>
-    <div class="field"><label class="label">Virtualization Type</label><select id="virtType" class="input">
-      <% const vt = (currentVm.virt||'qemu'); [['qemu','QEMU (software emulation)'],['kvm','KVM (hardware acceleration)'],['lxc','LXC (container)']].forEach(o=>{ %>
-      <option value="<%=o[0]%>" <%=vt===o[0]?'selected':''%>><%=o[1]%></option>
-      <% }) %>
-    </select></div>
-    <div class="field"><label class="label">CPU Model</label><select id="cpuModel" class="input">
-      <% const cm = (currentVm.cpu_model||''); const opts=[['','Auto (recommended)'],['host','host (pass-through)'],['qemu64','qemu64 (compatible)'],['max','max (QEMU features)'],['kvm64','kvm64'],['Broadwell','Broadwell'],['Haswell','Haswell'],['IvyBridge','IvyBridge'],['SandyBridge','SandyBridge'],['Skylake-Server','Skylake-Server'],['Cascadelake-Server','Cascadelake-Server'],['EPYC','EPYC'],['EPYC-Rome','EPYC-Rome'],['EPYC-Milan','EPYC-Milan'],['Westmere','Westmere']]; opts.forEach(o=>{ %>
-      <option value="<%=o[0]%>" <%=cm===o[0]?'selected':''%>><%=o[1]%></option>
-      <% }) %>
-    </select></div>
-    <button class="btn" onclick="saveVirtSettings()">Save Virtualization Settings</button>
-  </div></div>
-</div>
-<script>
-async function reinstall(){ const os=document.getElementById('reOs').value; if(!await VP.confirm(`Reinstall ${os}? This will erase all disk data.`,{danger:true,okText:'Reinstall'})) return; try{ await VP.api(`/server/<%=currentVm.id%>/reinstall`,{method:'POST',body:{os}}); VP.toast('Reinstall started','success'); location.href='/server/<%=currentVm.id%>/overview'; }catch(e){ VP.toast(e.message,'error'); } }
-async function saveVirtSettings(){ const cpu_model=document.getElementById('cpuModel').value; const virt=document.getElementById('virtType').value; try{ await VP.api(`/server/<%=currentVm.id%>/settings`,{method:'POST',body:{cpu_model,virt}}); VP.toast('Virtualization settings saved. Reboot server to apply.','success'); }catch(e){ VP.toast(e.message,'error'); } }
-</script>
+<div class="card"><div class="card-h"><div class="card-t">Power & Boot</div></div><div class="card-b">
+  <div class="kv"><span class="k">Status</span><span class="v"><span class="badge <%= currentVm.status==='running'?'badge-green':currentVm.status==='suspended'?'badge-red':'badge-gray' %>"><%= currentVm.status %></span></span></div>
+  <div class="kv"><span class="k">Start on boot</span><span class="v"><%= currentVm.autoboot ? 'Enabled' : 'Disabled' %></span></div>
+  <div class="hint">Use the power controls on the server page. For OS reinstall, use the Reinstall tab.</div>
+</div></div>

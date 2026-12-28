@@ -76,6 +76,60 @@ router.get('/wallpapers', async (req, res) => {
   }
 });
 
+// ---------- WardenHost Node Agent (public, agent-authenticated) ----------
+const nodeService = require('../services/nodeService');
+const crypto = require('crypto');
+
+router.get('/agent/install.sh', async (req, res) => {
+  // Serve the agent installer script
+  const fs = require('fs');
+  const p = require('path');
+  const scriptPath = p.join(__dirname, '..', '..', 'scripts', 'warden-node-agent-install.sh');
+  if (!fs.existsSync(scriptPath)) return res.status(404).send('# agent installer not found');
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.send(fs.readFileSync(scriptPath, 'utf8'));
+});
+
+router.get('/agent/agent.js', async (req, res) => {
+  const fs = require('fs');
+  const p = require('path');
+  const scriptPath = p.join(__dirname, '..', '..', 'scripts', 'warden-node-agent.js');
+  if (!fs.existsSync(scriptPath)) return res.status(404).send('// agent not found');
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.send(fs.readFileSync(scriptPath, 'utf8'));
+});
+
+router.post('/agent/enroll', json, async (req, res) => {
+  try {
+    const { enroll_token, hostname, agent_version, capabilities, host_stats, stats } = req.body || {};
+    if (!enroll_token) return res.status(400).json({ error: 'enroll_token required' });
+    const result = await nodeService.enrollAgent({ enroll_token, hostname, agent_version, capabilities, host_stats, stats });
+    return res.json({ ok: true, ...result, node: { id: result.node.id, name: result.node.name } });
+  } catch (e) {
+    return res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+router.post('/agent/heartbeat', json, async (req, res) => {
+  try {
+    const { agent_token, agent_secret, agent_version, capabilities, host_stats, stats, containers } = req.body || {};
+    const result = await nodeService.recordHeartbeat({ agent_token, agent_secret, agent_version, capabilities, host_stats, stats, containers });
+    return res.json(result);
+  } catch (e) {
+    return res.status(401).json({ ok: false, error: e.message });
+  }
+});
+
+router.post('/agent/tasks/result', json, async (req, res) => {
+  try {
+    const { agent_token, agent_secret, task_id, status, result, error } = req.body || {};
+    const out = await nodeService.reportTaskResult({ agent_token, agent_secret, task_id, status, result, error });
+    return res.json(out);
+  } catch (e) {
+    return res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
 // ---------- Authenticated ----------
 router.use(apiAuth);
 

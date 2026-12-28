@@ -371,7 +371,8 @@ router.post('/admin/servers/:id/delete', express.json(), async (req, res) => {
 router.get('/admin/servers/create', async (req, res, next) => {
   try {
     const users = await collections.users.find({}, { projection: { id: 1, username: 1, email: 1 } }).sort({ username: 1 }).toArray();
-    render(res, 'create', { osList: vmService.getOsList(), users });
+    const nodes = await nodeService.listNodes().catch(()=>[]);
+    render(res, 'create', { osList: vmService.getOsList(), users, nodes });
   } catch (err) {
     next(err);
   }
@@ -389,6 +390,38 @@ router.post('/admin/servers/create', createUpload.fields([{ name: 'image', maxCo
     if (files.image && files.image[0]) {
       try { fs2.mkdirSync(config.root + '/data/tmp', { recursive: true }); } catch (_) {}
     }
+
+    // Node selection (manual/auto)
+    const nodeMode = String(req.body.node_mode || 'auto');
+    let nodeId = req.body.node_id ? Number(req.body.node_id) : null;
+    const nodes = await nodeService.listNodes().catch(()=>[]);
+    const wantVirt = String(data.virt || 'qemu').toLowerCase();
+    const needMem = parseInt(data.memory || 2048, 10) || 2048;
+    const needDiskGb = parseInt(String(data.disk_size||'20G').replace(/[^0-9]/g,''),10) || 20;
+    const needDiskMb = needDiskGb * 1024;
+    const canHost = (n) => {
+      if (!n) return false;
+      if (n.maintenance_mode) return false;
+      // basic capacity check (local node 1 always allowed)
+      const freeMem = (Number(n.memory||0) - Number(n.allocated_memory||0));
+      const freeDisk = (Number(n.disk||0) - Number(n.allocated_disk||0));
+      if (Number(n.id) === 1) return true;
+      return freeMem >= needMem && freeDisk >= needDiskMb;
+    };
+    if (nodeMode === 'manual') {
+      if (!nodeId) return res.status(400).json({ error: 'Select a node (manual mode).' });
+      const n = nodes.find(x=>Number(x.id)===Number(nodeId));
+      if (!n) return res.status(400).json({ error: 'Selected node not found.' });
+      if (!canHost(n)) return res.status(400).json({ error: 'Selected node does not have enough capacity.' });
+      data.node_id = n.id;
+      data.node_name = n.name;
+    } else {
+      // auto: pick first suitable online node (prefer local node 1)
+      const online = nodes.filter(n => n.online || Number(n.id)===1);
+      const picked = online.find(canHost) || online[0] || nodes[0] || null;
+      if (picked) { data.node_id = picked.id; data.node_name = picked.name; }
+    }
+
     const vm = await vmService.create({ user: owner, data });
     // keep the image file if it was a download; clean temp upload if used
     if (data.upload_image) {
@@ -974,15 +1007,69 @@ router.use('/admin/resources', (req, res) => res.redirect('/admin'));
 
 
 
-// --- Locations (derived from nodes) ---
+// --- Locations ---
 router.get('/admin/locations', async (req, res, next) => {
   try {
     const nodes = await collections.nodes.find({}).sort({ id: 1 }).toArray();
+    const stored = await collections.locations.find({}).sort({ id: 1 }).toArray().catch(()=>[]);
     const map = new Map();
-    nodes.forEach(n => { const loc = String(n.location || 'Unassigned').trim() || 'Unassigned'; if(!map.has(loc)) map.set(loc,{name:loc,nodes:[]}); map.get(loc).nodes.push(n); });
+    // stored locations first
+    stored.forEach(l => {
+      const name = String(l.name || '').trim();
+      if (!name) return;
+      map.set(name.toLowerCase(), { id:l.id, name, country_code:l.country_code||l.code||'', flag:l.flag||'', description:l.description||'', nodes:[] , stored:true });
+    });
+    // derive from nodes (merge)
+    nodes.forEach(n => {
+      const loc = String(n.location || '').trim();
+      if (!loc) return;
+      const key = loc.toLowerCase();
+      if (!map.has(key)) map.set(key, { id:null, name:loc, country_code:'', flag:'', description:'', nodes:[], stored:false });
+      map.get(key).nodes.push(n);
+    });
     const locations = [...map.values()];
     res.render('admin/locations', { user: req.user, settings: settings.all(), activePage:'admin-locations', page:'admin-locations', locations, nodes });
   } catch (e) { next(e); }
+});
+
+router.post('/admin/locations', express.urlencoded({extended:true}), express.json(), async (req, res, next) => {
+  try {
+    const { getNextId } = require('../lib/db');
+    const name = String(req.body.name || '').trim();
+    if (!name) return res.status(400).json({ error: 'Location name is required' });
+    const country_code = String(req.body.country_code || '').trim().toUpperCase().slice(0,8);
+    const flag = String(req.body.flag || '').trim().slice(0,16);
+    const description = String(req.body.description || '').trim().slice(0,120);
+    const existing = await collections.locations.findOne({ name: new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + '$', 'i') });
+    if (existing) return res.status(400).json({ error: 'Location already exists' });
+    const id = await getNextId('locations');
+    await collections.locations.insertOne({ id, name, country_code, flag, description, created_at: new Date().toISOString() });
+    if (req.is('application/json')) return res.json({ ok:true, id });
+    res.redirect('/admin/locations?ok=1');
+  } catch(e){ next(e); }
+});
+
+router.post('/admin/locations/:id/edit', express.urlencoded({extended:true}), express.json(), async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const name = String(req.body.name || '').trim();
+    if (!name) return res.status(400).json({ error: 'Location name is required' });
+    const country_code = String(req.body.country_code || '').trim().toUpperCase().slice(0,8);
+    const flag = String(req.body.flag || '').trim().slice(0,16);
+    const description = String(req.body.description || '').trim().slice(0,120);
+    await collections.locations.updateOne({ id }, { $set: { name, country_code, flag, description, updated_at: new Date().toISOString() } });
+    if (req.is('application/json')) return res.json({ ok:true });
+    res.redirect('/admin/locations?ok=1');
+  } catch(e){ next(e); }
+});
+
+router.post('/admin/locations/:id/delete', express.urlencoded({extended:true}), express.json(), async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    await collections.locations.deleteOne({ id });
+    if (req.is('application/json')) return res.json({ ok:true });
+    res.redirect('/admin/locations?ok=1');
+  } catch(e){ next(e); }
 });
 
 // --- Allocations / IP addresses ---

@@ -243,15 +243,19 @@ function pidOf(vm) {
 
 const _lxcRunCache = new Map(); // id -> {at,val}
 function isRunning(vm) {
-  if (String(vm.virt||'qemu') === 'lxc') {
+  if (String(vm.virt||'qemu') === 'lxc' || String(vm.virt||'') === 'docker') {
     const id = Number(vm.id);
     const c = _lxcRunCache.get(id);
     if (c && (Date.now() - c.at) < 5000) return c.val;
     let val = false;
     try {
-      if (lxcRuntime() === 'docker') {
+      const backend = lxcBackendFor(vm);
+      if (backend === 'docker') {
         const out = runCmd(`docker inspect -f '{{.State.Running}}' ${lxcName(vm)}`, {timeout:5000});
         val = out === 'true';
+      } else {
+        const out = runCmd(`lxc-info -n ${lxcName(vm)} -sH`, {timeout:5000}).trim().toUpperCase();
+        val = out === 'RUNNING';
       }
     } catch(_){}
     _lxcRunCache.set(id, { at: Date.now(), val });
@@ -463,7 +467,7 @@ async function create({ user, data }) {
   const allowedCpuModels = new Set(['', 'host', 'qemu64', 'max', 'kvm64', 'Broadwell', 'Cascadelake-Server', 'EPYC', 'EPYC-Rome', 'EPYC-Milan', 'Haswell', 'IvyBridge', 'SandyBridge', 'Skylake-Server', 'Westmere']);
   const requestedCpu = String(data.cpu_model || '').trim();
   const cpuModel = allowedCpuModels.has(requestedCpu) ? requestedCpu : ''; // auto
-  const allowedVirt = new Set(['kvm','qemu','lxc']);
+  const allowedVirt = new Set(['kvm','qemu','lxc','docker']);
   const virt = allowedVirt.has(String(data.virt || 'qemu').toLowerCase()) ? String(data.virt || 'qemu').toLowerCase() : 'qemu';
   const vm = {
     id,
@@ -481,6 +485,8 @@ async function create({ user, data }) {
     cpus,
     cpu_model: cpuModel,
     virt,
+    node_id: data.node_id ? Number(data.node_id) : null,
+    node_name: data.node_name || null,
     ssh_port: sshPort,
     vnc_port: vncPort,
     agent_port: agentPort,
@@ -499,12 +505,13 @@ async function create({ user, data }) {
 
   await collections.vms.insertOne(vm);
 
-  if (virt === 'lxc') {
-    // LXC/container: no qcow2/seed image. Container is provisioned on start.
+  if (virt === 'lxc' || virt === 'docker') {
+    // Container: no qcow2/seed image. Provisioned on start.
     try { fs.mkdirSync(path.join(dir, 'rootfs'), { recursive: true }); } catch(_){}
-    try { fs.appendFileSync(path.join(dir,'boot.log'), `[vPanel] LXC container created. It will be provisioned on first start using ${lxcRuntime() || 'docker/lxc'} runtime.\r\n`, 'utf8'); } catch(_){}
+    const rtLabel = virt === 'docker' ? 'docker' : (hasNativeLxc() ? 'native-lxc' : (hasDocker() ? 'docker-fallback' : 'unavailable'));
+    try { fs.appendFileSync(path.join(dir,'boot.log'), `[vPanel] ${virt.toUpperCase()} container created. It will be provisioned on first start (backend: ${rtLabel}).\r\n`, 'utf8'); } catch(_){}
     await setDbStatus(id, 'stopped');
-    await logActivity({ user_id: user.id, vm_id: id, event: 'vm:create', details: { name: vmName, port: sshPort, virt: 'lxc' } });
+    await logActivity({ user_id: user.id, vm_id: id, event: 'vm:create', details: { name: vmName, port: sshPort, virt } });
   } else {
     const img = vm.img_file;
     if (!fs.existsSync(img)) {
@@ -547,44 +554,161 @@ async function create({ user, data }) {
 
 function lxcName(vm){ return `vp-lxc-${vm.id}`; }
 let _lxcRuntimeCache = { at: 0, val: undefined };
+
+function hasBin(bin){ try { execSync(`which ${bin} >/dev/null 2>&1`, {stdio:'ignore',timeout:3000}); return true; } catch { return false; } }
+function runCmd(cmd, opts={}){
+  return execSync(cmd, { encoding:'utf8', stdio:['ignore','pipe','pipe'], timeout: opts.timeout||120000, ...opts }).trim();
+}
+
 function hasDocker(){
-  const rt = lxcRuntime();
-  return rt === 'docker';
+  try { execSync('which docker >/dev/null 2>&1 && docker info >/dev/null 2>&1', {stdio:'ignore',timeout:5000}); return true; } catch { return false; }
+}
+function hasNativeLxc(){
+  return hasBin('lxc-create') && hasBin('lxc-start') && hasBin('lxc-info') && hasBin('lxc-attach');
 }
 function lxcRuntime(){
   const now = Date.now();
   if (_lxcRuntimeCache.val !== undefined && (now - _lxcRuntimeCache.at) < 60000) return _lxcRuntimeCache.val;
   let val = null;
-  // Prefer Docker-backed containers - fully implemented and works in this environment
-  try { execSync('which docker >/dev/null 2>&1 && docker info >/dev/null 2>&1', {stdio:'ignore',timeout:5000}); val = 'docker'; } catch(_) {}
-  if (!val) {
-    try { execSync('which lxc-start >/dev/null 2>&1 && which lxc-info >/dev/null 2>&1', {stdio:'ignore',timeout:3000}); val = 'lxc'; } catch(_) {}
-  }
+  // Prefer native LXC for real VPS provisioning; Docker is separate option
+  if (hasNativeLxc()) val = 'lxc';
+  else if (hasDocker()) val = 'docker';
   _lxcRuntimeCache = { at: now, val };
   return val;
 }
+
+function lxcBackendFor(vm){
+  const virt = String(vm.virt||'qemu').toLowerCase();
+  if (virt === 'docker') return 'docker';
+  if (virt !== 'lxc') return lxcRuntime() || 'lxc';
+  // legacy: if a docker container exists for this VM, keep using docker
+  const name = lxcName(vm);
+  try { if (hasDocker()) { runCmd(`docker inspect ${name} >/dev/null 2>&1`, {timeout:5000}); return 'docker'; } } catch(_){}
+  if (hasNativeLxc()) return 'lxc';
+  if (hasDocker()) return 'docker';
+  return 'lxc';
+}
+
+function lxcOsMap(vm){
+  const osType = String(vm.os_type||'ubuntu').toLowerCase();
+  const code = String(vm.codename||'').toLowerCase();
+  const name = String(vm.name||'').toLowerCase();
+  // Map to lxc-download template (distro, release)
+  if (osType.includes('debian') || code.includes('bookworm') || code.includes('bullseye') || code.includes('trixie')){
+    if (code.includes('trixie') || code.includes('13')) return {distro:'debian', release:'trixie'};
+    if (code.includes('bullseye') || code.includes('11')) return {distro:'debian', release:'bullseye'};
+    return {distro:'debian', release:'bookworm'};
+  }
+  if (osType.includes('alpine')) return {distro:'alpine', release:'3.20'};
+  if (osType.includes('fedora')) return {distro:'fedora', release:'41'};
+  if (osType.includes('centos')) return {distro:'centos', release:'9-Stream'};
+  if (osType.includes('alma')) return {distro:'almalinux', release:'9'};
+  if (osType.includes('rocky')) return {distro:'rockylinux', release:'9'};
+  if (osType.includes('oracle')) return {distro:'oracle', release:'9'};
+  if (osType.includes('opensuse') || osType.includes('suse')) return {distro:'opensuse', release:'15.6'};
+  if (osType.includes('arch')) return {distro:'archlinux', release:'current'};
+  // ubuntu default
+  if (code.includes('20.04') || code.includes('focal')) return {distro:'ubuntu', release:'focal'};
+  if (code.includes('22.04') || code.includes('jammy')) return {distro:'ubuntu', release:'jammy'};
+  return {distro:'ubuntu', release:'noble'};
+}
+
+function lxcDiskImgPath(vm){ return path.join(vmDir(vm), 'disk.img'); }
+function lxcRootfsPath(vm){ return `/var/lib/lxc/${lxcName(vm)}/rootfs`; }
+
+function lxcDiskSizeBytes(vm){
+  const raw = String(vm.disk_size || '20G').toUpperCase().trim();
+  const m = raw.match(/^([0-9]+)\s*([GM])$/);
+  if (!m) return 20 * 1024 * 1024 * 1024;
+  const n = parseInt(m[1],10);
+  return m[2] === 'G' ? n*1024*1024*1024 : n*1024*1024;
+}
+
+function ensureLxcDisk(vm){
+  const img = lxcDiskImgPath(vm);
+  const rootfs = lxcRootfsPath(vm);
+  fs.mkdirSync(rootfs, {recursive:true});
+  if (!fs.existsSync(img)){
+    const bytes = lxcDiskSizeBytes(vm);
+    // sparse file
+    runCmd(`truncate -s ${bytes} ${JSON.stringify(img)}`, {timeout:30000});
+    runCmd(`mkfs.ext4 -F -m 0 ${JSON.stringify(img)}`, {timeout:120000});
+  }
+  // mount if not mounted
+  try {
+    const mounted = runCmd(`findmnt -n -o TARGET --target ${JSON.stringify(rootfs)}`, {timeout:5000});
+    if (mounted.trim() === rootfs) return {img, rootfs, mounted:true};
+  } catch(_){}
+  runCmd(`mount -o loop ${JSON.stringify(img)} ${JSON.stringify(rootfs)}`, {timeout:30000});
+  return {img, rootfs, mounted:true};
+}
+
+function unmountLxcDisk(vm){
+  const rootfs = lxcRootfsPath(vm);
+  try {
+    const mounted = runCmd(`findmnt -n -o TARGET --target ${JSON.stringify(rootfs)}`, {timeout:5000});
+    if (mounted.trim() === rootfs) runCmd(`umount ${JSON.stringify(rootfs)}`, {timeout:30000});
+  } catch(_){}
+}
+
+function lxcConfigPath(name){ return `/var/lib/lxc/${name}/config`; }
+
+function writeNativeLxcConfig(vm){
+  const name = lxcName(vm);
+  const dir = vmDir(vm);
+  const rootfs = lxcRootfsPath(vm);
+  const cfgPath = lxcConfigPath(name);
+  const mem = Math.max(128, parseInt(vm.memory,10)||2048);
+  const cpus = Math.max(1, parseInt(vm.cpus,10)||2);
+  const swap = Math.max(0, parseInt(vm.swap,10)||0);
+  const cpuStr = (typeof vm.cores === 'string' && vm.cores.trim()) ? vm.cores.trim() : `0-${Math.max(0,cpus-1)}`;
+  const lines = [
+    `lxc.include = /usr/share/lxc/config/common.conf`,
+    `lxc.include = /usr/share/lxc/config/userns.conf`,
+    `lxc.arch = linux64`,
+    `lxc.rootfs.path = dir:${rootfs}`,
+    `lxc.uts.name = ${String(vm.hostname||vm.name).replace(/[^a-zA-Z0-9.-]/g,'')}`,
+    `lxc.apparmor.profile = unconfined`,
+    `lxc.seccomp.profile =`,
+    `lxc.cgroup2.memory.max = ${mem * 1024 * 1024}`,
+    `lxc.cgroup2.memory.swap.max = ${swap * 1024 * 1024}`,
+    `lxc.cgroup2.cpu.max = ${cpus * 100000} 100000`,
+    `lxc.cgroup2.cpuset.cpus = ${cpuStr}`,
+    `lxc.net.0.type = veth`,
+    `lxc.net.0.link = lxcbr0`,
+    `lxc.net.0.flags = up`,
+    `lxc.net.0.hwaddr = 00:16:3e:${(vm.id%255).toString(16).padStart(2,'0')}:${((vm.id*7)%255).toString(16).padStart(2,'0')}:${((vm.id*13)%255).toString(16).padStart(2,'0')}`,
+    `lxc.net.0.ipv4.address = 10.0.3.${100 + (Number(vm.id)%150)}/24`,
+    `lxc.net.0.ipv4.gateway = 10.0.3.1`,
+    `lxc.start.auto = 0`,
+    `lxc.environment = PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
+  ];
+  // remove old include of userns.conf if not supported (harmless) - keep simple
+  // write config
+  fs.mkdirSync(path.dirname(cfgPath), {recursive:true});
+  fs.writeFileSync(cfgPath, lines.join('\n') + '\n');
+  return cfgPath;
+}
 function dockerImageForVm(vm){
-  const os = String(vm.os_type||'ubuntu').toLowerCase();
-  if (os.includes('alpine')) return 'alpine:3.20';
-  if (os.includes('debian')) return 'debian:12';
-  if (os.includes('rocky')) return 'rockylinux:9';
-  if (os.includes('alma')) return 'almalinux:9';
-  if (os.includes('fedora')) return 'fedora:41';
-  if (os.includes('centos')) return 'centos:stream9';
-  if (os.includes('arch')) return 'archlinux:latest';
+  const osType = String(vm.os_type||'ubuntu').toLowerCase();
+  if (osType.includes('alpine')) return 'alpine:3.20';
+  if (osType.includes('debian')) return 'debian:12';
+  if (osType.includes('rocky')) return 'rockylinux:9';
+  if (osType.includes('alma')) return 'almalinux:9';
+  if (osType.includes('fedora')) return 'fedora:41';
+  if (osType.includes('centos')) return 'centos:stream9';
+  if (osType.includes('arch')) return 'archlinux:latest';
   return 'ubuntu:24.04';
 }
-function runCmd(cmd, opts={}){
-  return execSync(cmd, { encoding:'utf8', stdio:['ignore','pipe','pipe'], timeout: opts.timeout||120000, ...opts }).trim();
-}
 function ensureLxcContainer(vm){
-  const rt = lxcRuntime();
-  if (!rt) throw new Error('No LXC/container runtime available on this node. Install LXC or Docker, or use KVM/QEMU.');
+  const rt = lxcBackendFor(vm);
   const name = lxcName(vm);
+  const dir = vmDir(vm);
+  fs.mkdirSync(dir, { recursive:true });
+
   if (rt === 'docker') {
     let exists = false;
     try { runCmd(`docker inspect ${name} >/dev/null 2>&1`); exists = true; } catch(_){}
-    const dir = vmDir(vm);
     fs.mkdirSync(path.join(dir,'rootfs'), { recursive:true });
     fs.mkdirSync(path.join(dir,'cloud-init'), { recursive:true });
     if (!exists) {
@@ -593,11 +717,10 @@ function ensureLxcContainer(vm){
       const hasLocal = (t)=>{ try{ runCmd(`docker image inspect ${t} >/dev/null 2>&1`,{timeout:10000}); return true; }catch(_){ return false; } };
       if (!hasLocal(img)) {
         try { runCmd(`docker pull ${img}`, {timeout:300000}); } catch(e){
-          // fallback to any local linux image
           const fallbacks = ['ubuntu:24.04','ubuntu:22.04','debian:12','alpine:3.20','alpine:latest'];
           localImg = fallbacks.find(hasLocal);
           if (!localImg) {
-            throw new Error(`Cannot pull Docker image ${img} and no local fallback image exists. This node cannot reach Docker Hub. Pre-pull an image (e.g. docker pull ubuntu:24.04) or fix node internet/registry access. Original error: ${(e.stderr||e.message||e).toString().slice(0,300)}`);
+            throw new Error(`Cannot pull Docker image ${img} and no local fallback image exists. Pre-pull an image (e.g. docker pull ubuntu:24.04) or fix node internet/registry access. Original error: ${(e.stderr||e.message||e).toString().slice(0,300)}`);
           }
           logger.warn(`[lxc] pull failed for ${img}, using local fallback ${localImg}`);
         }
@@ -614,19 +737,129 @@ function ensureLxcContainer(vm){
     }
     return { runtime:'docker', name };
   }
-  throw new Error('Native LXC runtime detected but provisioning is not fully configured. Install Docker or configure LXC templates.');
+
+  // Native LXC
+  if (!hasNativeLxc()) throw new Error('Native LXC is not available on this node. Install lxc/lxc-templates and ensure the host supports LXC (not inside an unprivileged Docker container).');
+  const lxcDir = `/var/lib/lxc/${name}`;
+  const rootfs = `${lxcDir}/rootfs`;
+  fs.mkdirSync(lxcDir, {recursive:true});
+  // ensure disk image and mount at the LXC rootfs path
+  const img = lxcDiskImgPath(vm);
+  if (!fs.existsSync(img)){
+    const bytes = lxcDiskSizeBytes(vm);
+    runCmd(`truncate -s ${bytes} ${JSON.stringify(img)}`, {timeout:30000});
+    runCmd(`mkfs.ext4 -F -m 0 ${JSON.stringify(img)}`, {timeout:120000});
+  }
+  // mount loop image at LXC rootfs
+  fs.mkdirSync(rootfs, {recursive:true});
+  try {
+    const mounted = runCmd(`findmnt -n -o TARGET --target ${JSON.stringify(rootfs)}`, {timeout:5000}).trim();
+    if (mounted !== rootfs) runCmd(`mount -o loop ${JSON.stringify(img)} ${JSON.stringify(rootfs)}`, {timeout:30000});
+  } catch(_) {
+    runCmd(`mount -o loop ${JSON.stringify(img)} ${JSON.stringify(rootfs)}`, {timeout:30000});
+  }
+
+  // create container if not present
+  let exists = false;
+  try { runCmd(`lxc-info -n ${name} >/dev/null 2>&1`, {timeout:10000}); exists = fs.existsSync(lxcConfigPath(name)); } catch(_){}
+  if (!exists) {
+    const osMap = lxcOsMap(vm);
+    // lxc-create with download template populates rootfs
+    try {
+      runCmd(`lxc-create -n ${name} -t download -- --dist ${osMap.distro} --release ${osMap.release} --arch amd64`, {timeout:600000});
+    } catch(e){
+      // cleanup partial rootfs but keep mount
+      throw new Error(`LXC template install failed (${osMap.distro}/${osMap.release}): ${(e.stderr||e.message||e).toString().slice(0,400)}`);
+    }
+  }
+
+  // write/refresh config with limits
+  writeNativeLxcConfig(vm);
+
+  // ensure ssh/user setup on first boot marker
+  const marker = path.join(dir, '.lxc-provisioned');
+  if (!fs.existsSync(marker)) {
+    // basic provisioning via chroot on rootfs
+    try {
+      const usern = String(vm.username||'root').replace(/[^a-zA-Z0-9_-]/g,'');
+      const pass = String(vm.password||'').replace(/'/g,"");
+      const host = String(vm.hostname||vm.name).replace(/[^a-zA-Z0-9.-]/g,'');
+      const chrootScript = [
+        `set -e`,
+        `echo '${host}' > /etc/hostname || true`,
+        `mkdir -p /run/sshd`,
+        `(apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server sudo curl ca-certificates >/dev/null 2>&1) || true`,
+        `(apk add --no-cache openssh sudo curl ca-certificates bash >/dev/null 2>&1) || true`,
+        `(yum install -y openssh-server sudo curl ca-certificates >/dev/null 2>&1) || true`,
+        `ssh-keygen -A >/dev/null 2>&1 || true`,
+        `if [ "${usern}" != "root" ] && [ -n "${usern}" ]; then id ${usern} >/dev/null 2>&1 || useradd -m -s /bin/bash ${usern} || adduser -D -s /bin/sh ${usern} || true; echo '${usern}:${pass}' | chpasswd || true; usermod -aG sudo ${usern} >/dev/null 2>&1 || true; fi`,
+        `echo 'root:${pass}' | chpasswd || true`,
+        `sed -i "s/^#*PermitRootLogin.*/PermitRootLogin yes/" /etc/ssh/sshd_config 2>/dev/null || true`,
+        `sed -i "s/^#*PasswordAuthentication.*/PasswordAuthentication yes/" /etc/ssh/sshd_config 2>/dev/null || true`,
+        `mkdir -p /etc/ssh/sshd_config.d && printf 'PermitRootLogin yes\\nPasswordAuthentication yes\\n' > /etc/ssh/sshd_config.d/60-vpanel.conf`,
+        `systemctl enable ssh >/dev/null 2>&1 || systemctl enable sshd >/dev/null 2>&1 || true`,
+      ].join('; ');
+      runCmd(`chroot ${JSON.stringify(rootfs)} /bin/sh -lc ${JSON.stringify(chrootScript)}`, {timeout:300000});
+      fs.writeFileSync(marker, new Date().toISOString());
+    } catch(e) {
+      logger.warn('[lxc] native provisioning warning: ' + e.message);
+    }
+  }
+
+  setDbStatus(vm.id, 'stopped');
+  return { runtime:'lxc', name };
 }
+function lxcContainerIp(vm){
+  const name = lxcName(vm);
+  try {
+    const ip = runCmd(`lxc-info -n ${name} -iH`, {timeout:5000}).trim().split(/\s+/)[0];
+    if (ip && /^\d+\.\d+\.\d+\.\d+$/.test(ip)) return ip;
+  } catch(_){}
+  return `10.0.3.${100 + (Number(vm.id)%150)}`;
+}
+
+function applyLxcNat(vm){
+  const ip = lxcContainerIp(vm);
+  const sshPort = parseInt(vm.ssh_port,10);
+  if (!sshPort) return;
+  // idempotent-ish: delete then add
+  const rules = [
+    `PREROUTING -t nat -p tcp --dport ${sshPort} -j DNAT --to-destination ${ip}:22`,
+    `OUTPUT -t nat -p tcp --dport ${sshPort} -j DNAT --to-destination ${ip}:22`,
+    `POSTROUTING -t nat -s ${ip}/32 -j MASQUERADE`,
+    `FORWARD -p tcp -d ${ip} --dport 22 -j ACCEPT`,
+    `FORWARD -s ${ip} -j ACCEPT`,
+  ];
+  for(const r of rules){
+    try { runCmd(`iptables -D ${r}`, {timeout:5000}); } catch(_){}
+    try { runCmd(`iptables -A ${r}`, {timeout:5000}); } catch(e){ logger.warn('[lxc] iptables add failed: '+r+' :: '+e.message); }
+  }
+}
+
+function removeLxcNat(vm){
+  const ip = lxcContainerIp(vm);
+  const sshPort = parseInt(vm.ssh_port,10);
+  if (!sshPort) return;
+  const rules = [
+    `PREROUTING -t nat -p tcp --dport ${sshPort} -j DNAT --to-destination ${ip}:22`,
+    `OUTPUT -t nat -p tcp --dport ${sshPort} -j DNAT --to-destination ${ip}:22`,
+    `FORWARD -p tcp -d ${ip} --dport 22 -j ACCEPT`,
+    `FORWARD -s ${ip} -j ACCEPT`,
+  ];
+  for(const r of rules){ try { runCmd(`iptables -D ${r}`, {timeout:5000}); } catch(_){ } }
+}
+
 async function startLxc(vm, user){
-  const rt = lxcRuntime();
+  const rt = lxcBackendFor(vm);
   if (!rt) throw new Error('No LXC/container runtime available on this node. Install Docker/LXC or use KVM/QEMU.');
   ensureLxcContainer(vm);
   const name = lxcName(vm);
   const dir = vmDir(vm);
   const bootLogPath = path.join(dir,'boot.log');
-  try { fs.appendFileSync(bootLogPath, `\r\n=== [vPanel] Starting LXC container "${vm.name}" (${rt}) at ${new Date().toISOString()} ===\r\n`, 'utf8'); } catch(_){ }
+  try { fs.appendFileSync(bootLogPath, `\r\n=== [vPanel] Starting container "${vm.name}" (${rt}) at ${new Date().toISOString()} ===\r\n`, 'utf8'); } catch(_){ }
+
   if (rt === 'docker') {
     try { runCmd(`docker start ${name}`, {timeout:120000}); } catch(e){ throw new Error('Docker start failed: '+(e.stderr||e.message)); }
-    // bootstrap SSH/user - best effort
     const usern = String(vm.username||'root').replace(/[^a-zA-Z0-9_-]/g,'');
     const pass = String(vm.password||'').replace(/'/g,"'\\''");
     const boot = `set -e; (command -v apt-get >/dev/null && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server sudo >/dev/null 2>&1 || true); (command -v apk >/dev/null && apk add --no-cache openssh sudo >/dev/null 2>&1 || true); (command -v yum >/dev/null && yum install -y openssh-server sudo >/dev/null 2>&1 || true); mkdir -p /run/sshd /var/run/sshd; ssh-keygen -A >/dev/null 2>&1 || true; if [ "${usern}" != "root" ]; then id ${usern} >/dev/null 2>&1 || useradd -m -s /bin/bash ${usern} || adduser -D -s /bin/sh ${usern} || true; echo '${usern}:${pass}' | chpasswd || true; usermod -aG sudo ${usern} >/dev/null 2>&1 || true; fi; echo 'root:${pass}' | chpasswd || true; sed -i "s/^#*PermitRootLogin.*/PermitRootLogin yes/" /etc/ssh/sshd_config 2>/dev/null || true; sed -i "s/^#*PasswordAuthentication.*/PasswordAuthentication yes/" /etc/ssh/sshd_config 2>/dev/null || true; (service ssh start >/dev/null 2>&1 || service sshd start >/dev/null 2>&1 || /usr/sbin/sshd >/dev/null 2>&1 || true); echo LXC_READY`;
@@ -636,12 +869,37 @@ async function startLxc(vm, user){
     logActivity({ user_id: user ? user.id : null, vm_id: vm.id, event: 'vm:start' });
     return { ok:true };
   }
-  throw new Error('Unsupported LXC runtime');
+
+  // Native LXC
+  // ensure disk mounted
+  const rootfs = `/var/lib/lxc/${name}/rootfs`;
+  fs.mkdirSync(rootfs, {recursive:true});
+  try {
+    const mounted = runCmd(`findmnt -n -o TARGET --target ${JSON.stringify(rootfs)}`, {timeout:5000}).trim();
+    if (mounted !== rootfs) runCmd(`mount -o loop ${JSON.stringify(lxcDiskImgPath(vm))} ${JSON.stringify(rootfs)}`, {timeout:30000});
+  } catch(_) {
+    try { runCmd(`mount -o loop ${JSON.stringify(lxcDiskImgPath(vm))} ${JSON.stringify(rootfs)}`, {timeout:30000}); } catch(e){ logger.warn('[lxc] mount warning: '+e.message); }
+  }
+  writeNativeLxcConfig(vm);
+  try { runCmd(`lxc-start -n ${name}`, {timeout:120000}); } catch(e){ throw new Error('LXC start failed: '+(e.stderr||e.message||e).toString().slice(0,400)); }
+  // NAT for SSH
+  try { applyLxcNat(vm); } catch(e){ logger.warn('[lxc] nat warning: '+e.message); }
+  // bootstrap ssh inside container (best effort)
+  try {
+    const usern = String(vm.username||'root').replace(/[^a-zA-Z0-9_-]/g,'');
+    const pass = String(vm.password||'').replace(/'/g,"");
+    const boot = `set -e; (apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server sudo curl >/dev/null 2>&1) || true; (apk add --no-cache openssh sudo bash curl >/dev/null 2>&1) || true; mkdir -p /run/sshd; ssh-keygen -A >/dev/null 2>&1 || true; if [ "${usern}" != "root" ] && [ -n "${usern}" ]; then id ${usern} >/dev/null 2>&1 || useradd -m -s /bin/bash ${usern} || adduser -D -s /bin/sh ${usern} || true; echo '${usern}:${pass}' | chpasswd || true; fi; echo 'root:${pass}' | chpasswd || true; sed -i "s/^#*PermitRootLogin.*/PermitRootLogin yes/" /etc/ssh/sshd_config 2>/dev/null || true; sed -i "s/^#*PasswordAuthentication.*/PasswordAuthentication yes/" /etc/ssh/sshd_config 2>/dev/null || true; mkdir -p /etc/ssh/sshd_config.d && printf 'PermitRootLogin yes\nPasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/60-vpanel.conf; (systemctl enable --now ssh >/dev/null 2>&1 || systemctl enable --now sshd >/dev/null 2>&1 || service ssh start >/dev/null 2>&1 || /usr/sbin/sshd >/dev/null 2>&1 || true); echo LXC_READY`;
+    runCmd(`lxc-attach -n ${name} -- /bin/sh -lc ${JSON.stringify(boot)}`, {timeout:300000});
+  } catch(e){ logger.warn('[lxc] bootstrap warning: '+e.message); }
+  try { fs.appendFileSync(bootLogPath, `[vPanel] Native LXC container started. SSH port ${vm.ssh_port} -> ${lxcContainerIp(vm)}:22. Disk=${vm.disk_size} Mem=${vm.memory}MB CPUs=${vm.cpus}\r\n`, 'utf8'); } catch(_){}
+  setDbStatus(vm.id,'running');
+  logActivity({ user_id: user ? user.id : null, vm_id: vm.id, event: 'vm:start' });
+  return { ok:true };
 }
 
 async function start(vm, { user = null } = {}) {
   if (isRunning(vm)) return { ok: true, message: 'already running' };
-  if (String(vm.virt||'qemu') === 'lxc') return startLxc(vm, user);
+  if (String(vm.virt||'qemu') === 'lxc' || String(vm.virt||'') === 'docker') return startLxc(vm, user);
   if (!fs.existsSync(vm.img_file)) throw new Error(`Image file not found: ${vm.img_file}`);
   if (!fs.existsSync(vm.seed_file)) {
     writeSeed(vm);
@@ -673,10 +931,17 @@ async function start(vm, { user = null } = {}) {
 }
 
 function stop(vm, { user = null, force = false } = {}) {
-  if (String(vm.virt||'qemu') === 'lxc') {
+  if (String(vm.virt||'qemu') === 'lxc' || String(vm.virt||'') === 'docker') {
     const name = lxcName(vm);
     try {
-      if (lxcRuntime() === 'docker') runCmd(`docker ${force ? 'kill' : 'stop'} ${name}`, {timeout:120000});
+      const backend = lxcBackendFor(vm);
+      if (backend === 'docker') {
+        runCmd(`docker ${force ? 'kill' : 'stop'} ${name}`, {timeout:120000});
+      } else {
+        runCmd(`lxc-stop -n ${name} ${force ? '-k' : ''}`.trim(), {timeout:120000});
+        try { removeLxcNat(vm); } catch(_){}
+        try { unmountLxcDisk(vm); } catch(_){}
+      }
     } catch(e){ logger.warn('[lxc] stop error: '+e.message); }
     setDbStatus(vm.id, 'stopped');
     logActivity({ user_id: user ? user.id : null, vm_id: vm.id, event: force ? 'vm:kill' : 'vm:stop' });
@@ -713,8 +978,21 @@ async function restart(vm, user) {
 
 async function remove(vm, user) {
   if (isRunning(vm)) await stop(vm, { user, force: true });
-  if (String(vm.virt||'qemu') === 'lxc') {
-    try { if (lxcRuntime()==='docker') runCmd(`docker rm -f ${lxcName(vm)}`, {timeout:120000}); } catch(e){ logger.warn('[lxc] remove error: '+e.message); }
+  if (String(vm.virt||'qemu') === 'lxc' || String(vm.virt||'') === 'docker') {
+    const name = lxcName(vm);
+    try {
+      const backend = lxcBackendFor(vm);
+      if (backend === 'docker') {
+        runCmd(`docker rm -f ${name}`, {timeout:120000});
+      } else {
+        try { runCmd(`lxc-stop -n ${name} -k`, {timeout:60000}); } catch(_){}
+        try { removeLxcNat(vm); } catch(_){}
+        try { unmountLxcDisk(vm); } catch(_){}
+        try { runCmd(`lxc-destroy -n ${name}`, {timeout:60000}); } catch(_){}
+        // also try to unmount rootfs path if still mounted
+        try { runCmd(`umount /var/lib/lxc/${name}/rootfs`, {timeout:15000}); } catch(_){}
+      }
+    } catch(e){ logger.warn('[lxc] remove error: '+e.message); }
   }
   try {
     fs.rmSync(vmDir(vm), { recursive: true, force: true });
@@ -748,7 +1026,7 @@ async function update(vm, data, user) {
         $set[f] = allowedCpuModels.has(String(data[f]||'').trim()) ? String(data[f]||'').trim() : '';
       }
       else if (f === 'virt') {
-        const allowedVirt = new Set(['kvm','qemu','lxc']);
+        const allowedVirt = new Set(['kvm','qemu','lxc','docker']);
         $set[f] = allowedVirt.has(String(data[f]||'qemu').toLowerCase()) ? String(data[f]||'qemu').toLowerCase() : 'qemu';
       }
       else $set[f] = data[f];
@@ -857,12 +1135,22 @@ function uptimeSeconds(vm) {
 }
 
 function memUsage(vm) {
-  if (String(vm.virt||'qemu') === 'lxc') {
+  if (String(vm.virt||'qemu') === 'lxc' || String(vm.virt||'') === 'docker') {
     try {
-      if (lxcRuntime()==='docker') {
-        const out = runCmd(`docker stats --no-stream --format '{{.MemUsage}}' ${lxcName(vm)}`, {timeout:10000});
+      const backend = lxcBackendFor(vm);
+      const name = lxcName(vm);
+      if (backend === 'docker') {
+        const out = runCmd(`docker stats --no-stream --format '{{.MemUsage}}' ${name}`, {timeout:10000});
         const m = String(out).split('/')[0].trim().match(/([0-9.]+)\s*([KMGT]?i?B)/i);
         if (m) { const n=parseFloat(m[1]); const u=m[2].toUpperCase().replace('I',''); const mult=u==='B'?1:u==='KB'?1024:u==='MB'?1024**2:u==='GB'?1024**3:1; return Math.round(n*mult); }
+      } else {
+        // native lxc cgroup2
+        const candidates = [
+          `/sys/fs/cgroup/lxc.payload.${name}/memory.current`,
+          `/sys/fs/cgroup/lxc/${name}/memory.current`,
+        ];
+        for (const p of candidates) { try { const v = fs.readFileSync(p,'utf8').trim(); if (v && v !== 'max') return parseInt(v,10)||0; } catch(_){} }
+        try { const out = runCmd(`lxc-cgroup -n ${name} memory.current`, {timeout:5000}).trim(); if (out && out !== 'max') return parseInt(out,10)||0; } catch(_){}
       }
     } catch(_){}
     return 0;
@@ -891,12 +1179,36 @@ async function startOnBootAll() {
   }
 }
 
+const _lxcCpuCache = new Map();
 function cpuUsage(vm) {
-  if (String(vm.virt||'qemu') === 'lxc') {
+  if (String(vm.virt||'qemu') === 'lxc' || String(vm.virt||'') === 'docker') {
     try {
-      if (lxcRuntime()==='docker') {
-        const out = runCmd(`docker stats --no-stream --format '{{.CPUPerc}}' ${lxcName(vm)}`, {timeout:10000});
+      const backend = lxcBackendFor(vm);
+      const name = lxcName(vm);
+      if (backend === 'docker') {
+        const out = runCmd(`docker stats --no-stream --format '{{.CPUPerc}}' ${name}`, {timeout:10000});
         const m = String(out).match(/([0-9.]+)/); return m?Math.round(parseFloat(m[1])*10)/10:0;
+      } else {
+        // cgroup2 cpu.stat usage_usec
+        let usageUsec = null;
+        const candidates = [
+          `/sys/fs/cgroup/lxc.payload.${name}/cpu.stat`,
+          `/sys/fs/cgroup/lxc/${name}/cpu.stat`,
+        ];
+        for (const p of candidates) { try { const t = fs.readFileSync(p,'utf8'); const m=t.match(/usage_usec\s+(\d+)/); if(m){ usageUsec=parseInt(m[1],10); break; } } catch(_){} }
+        if (usageUsec == null) {
+          try { const t = runCmd(`lxc-cgroup -n ${name} cpu.stat`, {timeout:5000}); const m=t.match(/usage_usec\s+(\d+)/); if(m) usageUsec=parseInt(m[1],10); } catch(_){}
+        }
+        if (usageUsec != null) {
+          const now = Date.now();
+          const prev = _lxcCpuCache.get(name);
+          _lxcCpuCache.set(name, { usageUsec, now });
+          if (prev) {
+            const du = usageUsec - prev.usageUsec;
+            const dt = (now - prev.now) * 1000; // usec
+            if (dt > 0 && du >= 0) return Math.max(0, Math.round((du / dt) * 100 * 10) / 10);
+          }
+        }
       }
     } catch(_){}
     return 0;
@@ -920,16 +1232,31 @@ function cpuUsage(vm) {
 }
 
 function diskActualUsage(vm) {
-  if (String(vm.virt||'qemu') === 'lxc') {
+  if (String(vm.virt||'qemu') === 'lxc' || String(vm.virt||'') === 'docker') {
     try {
-      if (lxcRuntime()==='docker') {
-        const out = runCmd(`docker ps -a --no-trunc --format '{{.Size}}' --filter name=^/${lxcName(vm)}$`, {timeout:10000});
+      const backend = lxcBackendFor(vm);
+      const name = lxcName(vm);
+      if (backend === 'docker') {
+        const out = runCmd(`docker ps -a --no-trunc --format '{{.Size}}' --filter name=^/${name}$`, {timeout:10000});
         const m = String(out).match(/^([0-9.]+)\s*([KMGT]?B)/i);
         if (m) {
           const n=parseFloat(m[1]); const u=m[2].toUpperCase();
           const mult = u==='B'?1:u==='KB'?1024:u==='MB'?1024**2:u==='GB'?1024**3:u==='TB'?1024**4:1;
           return Math.round(n*mult);
         }
+      } else {
+        // native lxc: report actual used bytes on the mounted/quota-limited rootfs
+        const rootfs = `/var/lib/lxc/${name}/rootfs`;
+        try {
+          const out = runCmd(`df -B1 ${JSON.stringify(rootfs)} | tail -1`, {timeout:5000});
+          const parts = out.trim().split(/\s+/);
+          // filesystem 1B-blocks used avail use% mounted
+          const used = parseInt(parts[2],10);
+          if (!isNaN(used) && used > 0) return used;
+        } catch(_){}
+        // fallback: image file size on host
+        const img = lxcDiskImgPath(vm);
+        if (fs.existsSync(img)) return fs.statSync(img).size;
       }
     } catch(_){}
     return 0;

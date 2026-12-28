@@ -1,12 +1,26 @@
 const { Client } = require('ssh2');
 const path = require('path');
+const { execSync } = require('child_process');
 const logger = require('../lib/logger');
+
+function resolveSshTarget(vm) {
+  // Native LXC container: connect directly to container IP on port 22
+  if (String(vm.virt||'') === 'lxc' || String(vm.virt||'') === 'docker') {
+    try {
+      const name = `vp-lxc-${vm.id}`;
+      const ip = execSync(`lxc-info -n ${name} -iH 2>/dev/null`, {encoding:'utf8',timeout:3000}).trim().split(/\s+/)[0];
+      if (ip && /^\d+\.\d+\.\d+\.\d+$/.test(ip)) return { host: ip, port: 22 };
+    } catch (_) {}
+  }
+  return { host: '127.0.0.1', port: vm.ssh_port };
+}
 
 function connect(vm, { readyTimeout = 10000 } = {}) {
   return new Promise((resolve, reject) => {
     if (!vm || !vm.ssh_port || !vm.username) {
       return reject(new Error('VM has no SSH configuration'));
     }
+    const target = resolveSshTarget(vm);
     const conn = new Client();
     let settled = false;
     const timer = setTimeout(() => {
@@ -23,8 +37,8 @@ function connect(vm, { readyTimeout = 10000 } = {}) {
       if (!settled) { settled = true; reject(err); }
     });
     conn.connect({
-      host: '127.0.0.1',
-      port: vm.ssh_port,
+      host: target.host,
+      port: target.port,
       username: vm.username,
       password: vm.password,
       readyTimeout,

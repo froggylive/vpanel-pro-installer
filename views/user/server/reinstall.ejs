@@ -3,18 +3,49 @@
 <div class="main-wrap">
 <%- include('../../partials/topbar', { navArea:'user', breadcrumbs:[{label:'Servers',href:'/servers'},{label:currentVm.name,href:`/server/${currentVm.id}`},{label:'Reinstall'}] }) %>
 <main class="content">
-<style>.server-tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:20px;overflow-x:auto}.server-tabs a{padding:10px 14px;font-size:13px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}.server-tabs a.active{color:#fff;border-bottom-color:var(--accent)}.os-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}.os-card{border:1px solid var(--border);background:#111111;border-radius:10px;padding:14px;cursor:pointer}.os-card.selected{border-color:var(--accent);background:rgba(255,255,255,.08)}</style>
+<style>
+.server-tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:20px;overflow-x:auto}.server-tabs a{padding:10px 14px;font-size:13px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}.server-tabs a.active{color:#fff;border-bottom-color:var(--accent)}
+.os-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.os-card{border:1px solid var(--border);background:#111113;border-radius:12px;padding:14px;cursor:pointer;display:flex;align-items:center;gap:12px;transition:all .15s ease}
+.os-card:hover{border-color:#3f3f46;background:#18181b}
+.os-card.selected{border-color:#8b5cf6;background:rgba(139,92,246,.08);box-shadow:0 0 0 1px rgba(139,92,246,.35)}
+.os-icon{width:40px;height:40px;border-radius:10px;background:#18181b;border:1px solid var(--border);display:grid;place-items:center;flex:0 0 40px;overflow:hidden}
+.os-icon img{width:26px;height:26px;object-fit:contain}
+</style>
 <div class="page-head"><div><h1 class="page-title">Reinstall OS</h1><p class="page-sub">Reinstall the operating system for <%= currentVm.name %>.</p></div></div>
 <div class="server-tabs"><a href="/server/<%=currentVm.id%>">Overview</a><a href="/server/<%=currentVm.id%>/console">Console</a><a href="/server/<%=currentVm.id%>/files">Files</a><a href="/server/<%=currentVm.id%>/network">Network</a><a href="/server/<%=currentVm.id%>/backups">Backups</a><a href="/server/<%=currentVm.id%>/snapshots">Snapshots</a><a href="/server/<%=currentVm.id%>/reinstall" class="active">Reinstall</a><a href="/server/<%=currentVm.id%>/activity">Activity</a></div>
-<div class="card"><div class="card-h"><div class="card-t">Select Operating System</div></div><div class="card-b">
-  <div class="alert" style="padding:12px 14px;border-radius:8px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.25);color:#FCA5A5;margin-bottom:18px;font-size:13px"><strong>Warning:</strong> Reinstalling will erase all data on the server disk. Back up important data before continuing.</div>
+<div class="card"><div class="card-h"><div class="card-t">Select Operating System</div><span class="muted2" style="font-size:12px"><%= osList.length %> images</span></div><div class="card-b">
+  <div class="alert" style="padding:12px 14px;border-radius:8px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.25);color:#fca5a5;margin-bottom:18px;font-size:13px"><strong>Warning:</strong> Reinstalling will erase all data on the server disk. Back up important data before continuing.</div>
   <div class="os-grid" id="osGrid">
-    <% osList.forEach(o => { %><div class="os-card" data-os="<%= o[0] %>" onclick="selectOs(this)"><div style="font-weight:600;margin-bottom:4px"><%= o[0] %></div><div class="muted" style="font-size:12px"><%= o[1] %> / <%= o[2] %></div></div><% }) %>
+    <% osList.forEach((o, idx) => {
+         const distro = String(o[1] || o[0] || '').toLowerCase();
+         const name = o[0];
+         let img = '/images/os/linux.svg';
+         if (distro.includes('ubuntu')) img='/images/os/ubuntu.svg';
+         else if (distro.includes('debian')) img='/images/os/debian.svg';
+         else if (distro.includes('fedora')) img='/images/os/fedora.svg';
+         else if (distro.includes('centos')) img='/images/os/centos.svg';
+         else if (distro.includes('alma')) img='/images/os/almalinux.svg';
+         else if (distro.includes('rocky')) img='/images/os/rocky.svg';
+         else if (distro.includes('oracle')) img='/images/os/oracle.svg';
+         else if (distro.includes('opensuse')||distro.includes('suse')) img='/images/os/opensuse.svg';
+         else if (distro.includes('alpine')) img='/images/os/alpine.svg';
+         else if (distro.includes('arch')) img='/images/os/arch.svg';
+    %>
+      <div class="os-card <%= idx===0 ? 'selected' : '' %>" data-os="<%= name %>" onclick="selectOs(this)">
+        <div class="os-icon"><img src="<%= img %>" alt="<%= name %>" onerror="this.src='/images/os/linux.svg'"></div>
+        <div style="min-width:0">
+          <div style="font-weight:600;font-size:14px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><%= name %></div>
+          <div class="muted2" style="font-size:12px"><%= o[1] || 'linux' %> <%= o[2] ? '· ' + o[2] : '' %></div>
+        </div>
+      </div>
+    <% }) %>
   </div>
-  <div style="margin-top:20px;display:flex;gap:10px"><button class="btn btn-danger" onclick="doReinstall()"><i data-lucide="refresh-cw"></i>Reinstall Server</button></div>
+  <% if (!osList.length) { %><div class="muted2" style="padding:20px 0">No OS images available.</div><% } %>
+  <div style="margin-top:20px;display:flex;gap:10px"><button class="btn btn-danger" onclick="doReinstall()">Reinstall Server</button></div>
 </div></div>
 <script>
-const vmId=<%=currentVm.id%>; let selectedOs='';
+const vmId=<%=currentVm.id%>; let selectedOs=<%- JSON.stringify(osList[0] ? osList[0][0] : '') %>;
 function selectOs(el){ document.querySelectorAll('.os-card').forEach(c=>c.classList.remove('selected')); el.classList.add('selected'); selectedOs=el.dataset.os; }
 async function doReinstall(){ if(!selectedOs) return VP.toast('Select an OS','error'); if(!await VP.confirm(`Reinstall ${selectedOs}? This will erase all server data.`,{danger:true,title:'Confirm Reinstall',okText:'Reinstall'})) return; try{ await VP.api(`/server/${vmId}/reinstall`,{method:'POST',body:{os:selectedOs}}); VP.toast('Reinstall started','success'); location.href=`/server/${vmId}`; }catch(e){VP.toast(e.message,'error');} }
 </script>

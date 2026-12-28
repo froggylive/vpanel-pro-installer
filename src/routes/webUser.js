@@ -8,6 +8,7 @@ const authService = require('../services/authService');
 const activity = require('../services/activityService');
 const resourceService = require('../services/resourceService');
 const { requireAuth } = require('../middleware/auth');
+const sshService = require('../services/sshService');
 const { uploadAvatar } = require('../middleware/upload');
 
 const router = express.Router();
@@ -78,6 +79,7 @@ router.post(['/create-server','/create-vds'], (req,res)=> res.status(403).json({
 // VDS details + tabs
 async function serverPage(req, res, next, tab) {
   try {
+    if (tab === 'networking') tab = 'network';
     const backups = await backupService.listForVm(req.vm.id).catch(() => []);
     const logs = await activity.listActivity({ vm_id: req.vm.id, limit: 100 }).catch(() => []);
     const recent = logs.slice(0, 15);
@@ -93,7 +95,7 @@ async function serverPage(req, res, next, tab) {
     return res.render('user/server/detail', { user: req.user, settings: settings.all(), ...vars });
   } catch (e) { next(e); }
 }
-['overview','console','resources','networking','storage','backups','snapshots','firewall','settings','activity'].forEach(tab => {
+['overview','console','resources','networking','network','storage','backups','snapshots','firewall','settings','activity','reinstall','files','schedules','startup','subusers'].forEach(tab => {
   router.get(`/server/:id/${tab}`, loadVm, (req,res,next)=>serverPage(req,res,next,tab));
   router.get(`/vds/:id/${tab}`, loadVm, (req,res,next)=>res.redirect(`/server/${req.params.id}/${tab}`));
 });
@@ -217,5 +219,105 @@ router.post('/notifications/:id/read', async (req,res)=>{ await col('notificatio
 router.get('/profile', (req,res)=>res.redirect('/account/profile'));
 router.get('/settings', (req,res)=>res.redirect('/account/settings'));
 router.get('/activity', async (req,res,next)=>{ try{ const logs=await activity.listActivity({user_id:req.user.id,limit:200}); render(res,'activity',{activePage:'account-activity',logs}); }catch(e){next(e);} });
+
+// --- Tunnels / SSH access helpers ---
+const { execSync } = require('child_process');
+function runHost(cmd, timeout=45000){
+  try {
+    const out = execSync(cmd, {encoding:'utf8', timeout, stdio:['ignore','pipe','pipe'], shell:'/bin/bash'});
+    return { stdout: out||'', stderr:'' };
+  } catch(e) {
+    return { stdout: (e.stdout||'').toString(), stderr: (e.stderr||e.message||'').toString() };
+  }
+}
+function runInVm(vm, cmd, timeout=45000){
+  if (String(vm.virt||'') === 'lxc') {
+    const name = `vp-lxc-${vm.id}`;
+    return runHost(`lxc-attach -n ${name} -- /bin/sh -lc ${JSON.stringify(cmd)}`, timeout);
+  }
+  return sshService.withExec(vm, cmd, { timeout });
+}
+
+router.post('/server/:id/tunnel/pinggy', loadVm, async (req, res) => {
+  try {
+    if (!vmService.isRunning(req.vm)) return res.status(400).json({ error: 'Server must be running.' });
+    const isLxc = String(req.vm.virt||'') === 'lxc';
+    let r;
+    if (isLxc) {
+      const name = `vp-lxc-${req.vm.id}`;
+      const log = `/tmp/pinggy-${name}.log`;
+      const cmd = `PH=tcp@a.pinggy.io; pkill -f "ssh.*-R0:localhost:22.*$PH" >/dev/null 2>&1 || true; rm -f ${log}; script -qfc "lxc-attach -n ${name} -- ssh -4 -p 443 -tt -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -o ServerAliveCountMax=6 -o ExitOnForwardFailure=yes -R0:localhost:22 $PH" ${log} </dev/null >/dev/null 2>&1 & sleep 12; sed 's/\\x1b\\[[0-9;]*[A-Za-z]//g; s/\\r//g' ${log} | grep -oE 'tcp://[a-zA-Z0-9._-]+:[0-9]+' | tail -1 || true`;
+      r = await runHost(cmd, 45000);
+      const url = (r.stdout || '').split('\n').map(s=>s.trim()).find(s=>s.startsWith('tcp://')) || '';
+      if (!url) {
+        const logTxt = runHost(`sed 's/\\x1b\\[[0-9;]*[A-Za-z]//g; s/\\r//g' ${log} 2>/dev/null | tail -n 30 || true`, 10000).stdout;
+        return res.status(500).json({ error: 'Could not get Pinggy TCP URL yet. Try again in a few seconds.', log: (logTxt||'').slice(-1000) });
+      }
+      const host = url.replace('tcp://','').split(':')[0];
+      const port = url.split(':').pop();
+      const ssh_command = `ssh root@${host} -p ${port}`;
+      return res.json({ ok: true, url, host, port, ssh_command, type: 'tcp', note: 'Pinggy TCP tunnel to SSH port 22' });
+    } else {
+      const cmd = `PH=tcp@a.pinggy.io; pkill -f "ssh.*$PH" >/dev/null 2>&1 || true; rm -f /tmp/pinggy-tunnel.log; ssh -4 -p 443 -tt -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -o ServerAliveCountMax=6 -o ExitOnForwardFailure=yes -R0:localhost:22 $PH </dev/null >/tmp/pinggy-tunnel.log 2>&1 & sleep 12; grep -oE 'tcp://[a-zA-Z0-9._-]+:[0-9]+' /tmp/pinggy-tunnel.log | tail -1 || true`;
+      r = await runInVm(req.vm, cmd, 45000);
+      const url = (r.stdout || '').split('\n').map(s=>s.trim()).find(s=>s.startsWith('tcp://')) || '';
+      if (!url) {
+        const log = await runInVm(req.vm, 'tail -n 30 /tmp/pinggy-tunnel.log 2>/dev/null || true', 10000).catch(()=>({stdout:''}));
+        return res.status(500).json({ error: 'Could not get Pinggy TCP URL yet. Try again in a few seconds.', log: (log.stdout||'').slice(-1000) });
+      }
+      const host = url.replace('tcp://','').split(':')[0];
+      const port = url.split(':').pop();
+      const ssh_command = `ssh root@${host} -p ${port}`;
+      return res.json({ ok: true, url, host, port, ssh_command, type: 'tcp', note: 'Pinggy TCP tunnel to SSH port 22' });
+    }
+  } catch (e) { return res.status(500).json({ error: e.message }); }
+});
+
+router.post('/server/:id/tunnel/sshx', loadVm, async (req, res) => {
+  try {
+    if (!vmService.isRunning(req.vm)) return res.status(400).json({ error: 'Server must be running.' });
+    const isLxc = String(req.vm.virt||'') === 'lxc';
+    if (isLxc) {
+      const name = `vp-lxc-${req.vm.id}`;
+      const log = `/tmp/sshx-${name}.log`;
+      const cmd = `SX=/usr/local/bin/sshx; lxc-attach -n ${name} -- /bin/sh -lc 'killall -9 sshx >/dev/null 2>&1 || true' >/dev/null 2>&1 || true; rm -f ${log}; script -qfc "lxc-attach -n ${name} -- env TERM=xterm-256color $SX" ${log} </dev/null >/dev/null 2>&1 & sleep 12; sed 's/\\x1b\\[[0-9;]*[A-Za-z]//g; s/\\r//g' ${log} | grep -oE 'https://sshx\\.io/s/[^[:space:]\\"]+' | head -1 || true`;
+      const r = await runHost(cmd, 120000);
+      let url = (r.stdout || '').split('\n').map(s=>s.trim()).find(s=>s.startsWith('https://sshx.io/')) || '';
+      if (!url) {
+        url = runHost(`sleep 5; sed 's/\\x1b\\[[0-9;]*[A-Za-z]//g; s/\\r//g' ${log} 2>/dev/null | grep -oE 'https://sshx\\.io/s/[^[:space:]\\"]+' | head -1 || true`, 30000).stdout.trim();
+      }
+      if (!url) {
+        const logTxt = runHost(`sed 's/\\x1b\\[[0-9;]*[A-Za-z]//g; s/\\r//g' ${log} 2>/dev/null | tail -n 40 || true`, 10000).stdout;
+        return res.status(500).json({ error: 'Could not get SSHX link yet. Try again.', log: (logTxt||'').slice(-1000) });
+      }
+      return res.json({ ok: true, url, note: 'SSHX web terminal session' });
+    } else {
+      const cmd = `set -e; command -v sshx >/dev/null 2>&1 || (curl -sSf https://sshx.io/get | sh >/tmp/sshx-install.log 2>&1 || true); pkill -f '/usr/local/bin/sshx' >/dev/null 2>&1 || true; rm -f /tmp/sshx.log; nohup script -qfc "TERM=xterm-256color /usr/local/bin/sshx" /tmp/sshx.log </dev/null >/dev/null 2>&1 & sleep 12; sed 's/\\x1b\\[[0-9;]*[a-zA-Z]//g' /tmp/sshx.log | grep -oE 'https://sshx.io/s/[^[:space:]"]+' | head -1 || true`;
+      const r = await runInVm(req.vm, cmd, 120000);
+      const url = (r.stdout || '').split('\n').map(s=>s.trim()).find(s=>s.startsWith('https://sshx.io/')) || '';
+      if (!url) {
+        const log = await runInVm(req.vm, "tail -n 40 /tmp/sshx.log 2>/dev/null || true", 10000).catch(()=>({stdout:''}));
+        return res.status(500).json({ error: 'Could not get SSHX link yet. Try again.', log: (log.stdout||'').slice(-1000) });
+      }
+      return res.json({ ok: true, url, note: 'SSHX web terminal session' });
+    }
+  } catch (e) { return res.status(500).json({ error: e.message }); }
+});
+
+router.get('/server/:id/tunnel/status', loadVm, async (req, res) => {
+  try {
+    const isLxc = String(req.vm.virt||'') === 'lxc';
+    let pinggy, sshx;
+    if (isLxc) {
+      const name = `vp-lxc-${req.vm.id}`;
+      pinggy = runHost(`sed 's/\x1b\[[0-9;]*[A-Za-z]//g; s/\r//g' /tmp/pinggy-${name}.log 2>/dev/null | grep -oE 'tcp://[a-zA-Z0-9._-]+:[0-9]+' | tail -1 || true`, 10000);
+      sshx = runHost(`sed 's/\x1b\[[0-9;]*[A-Za-z]//g; s/\r//g' /tmp/sshx-${name}.log 2>/dev/null | grep -oE 'https://sshx\\.io/s/[^[:space:]"]+' | head -1 || true`, 10000);
+    } else {
+      pinggy = await runInVm(req.vm, "grep -oE 'tcp://[a-zA-Z0-9._-]+:[0-9]+' /tmp/pinggy-tunnel.log 2>/dev/null | tail -1 || true", 10000).catch(()=>({stdout:''}));
+      sshx = await runInVm(req.vm, "sed 's/\\x1b\\[[0-9;]*[a-zA-Z]//g' /tmp/sshx.log 2>/dev/null | grep -oE 'https://sshx.io/s/[^[:space:]\"]+' | head -1 || true", 10000).catch(()=>({stdout:''}));
+    }
+    res.json({ ok:true, pinggy: String((pinggy && pinggy.stdout)||'').trim(), sshx: String((sshx && sshx.stdout)||'').trim() });
+  } catch(e){ res.status(500).json({ error: e.message }); }
+});
 
 module.exports = router;

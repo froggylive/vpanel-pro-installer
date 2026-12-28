@@ -7,8 +7,8 @@
 [![Express](https://img.shields.io/badge/Express.js-000000?style=for-the-badge&logo=express&logoColor=white)](https://expressjs.com)
 [![QEMU](https://img.shields.io/badge/QEMU-Virtualization-FF6600?style=for-the-badge&logo=qemu&logoColor=white)](https://www.qemu.org/)
 [![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com/)
-[![Arix Theme](https://img.shields.io/badge/Arix_Theme-v2.1.3-4A35CF?style=for-the-badge)](https://github.com/nobita329/vpanel-pro)
-[![GitHub Release](https://img.shields.io/badge/Release-v3.1.1-6366F1?style=for-the-badge&logo=github)](https://github.com/nobita329/vpanel-pro/releases)
+[![Arix Theme](https://img.shields.io/badge/Arix_Theme-v2.1.3-4A35CF?style=for-the-badge)](https://github.com/froggylive/vpanel-pro-installer)
+[![GitHub Release](https://img.shields.io/badge/Release-v3.1.1-6366F1?style=for-the-badge&logo=github)](https://github.com/froggylive/vpanel-pro-installer/releases)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
 
 *A complete, high-performance virtualization platform featuring strict 2-Panel Separation (👑 Admin Control Plane vs 👤 Tenant User Panel), native Arix Theme v2.1.3 design system, multi-session SSH console, real-time telemetry area charts, cluster nodes, and automated CI/CD releases.*
@@ -95,7 +95,7 @@
 
 ```bash
 # Clone the repository
-git clone https://github.com/nobita329/vpanel-pro.git
+git clone https://github.com/froggylive/vpanel-pro-installer.git
 cd vpanel-pro
 
 # Interactive installation wizard
@@ -125,7 +125,7 @@ sudo bash install.sh --install -y --admin-user admin --admin-email admin@vpanel.
 
 ```bash
 # 1. Clone repository & install dependencies
-git clone https://github.com/nobita329/vpanel-pro.git
+git clone https://github.com/froggylive/vpanel-pro-installer.git
 cd vpanel-pro
 npm install
 
@@ -174,7 +174,7 @@ docker run -d \
   -p 25501-25600:25501-25600 \
   -v $(pwd)/data:/app/data \
   -v $(pwd)/vms:/app/vms \
-  nobita329/vpanel-pro
+  froggylive/vpanel-pro-installer
 ```
 
 ---
@@ -243,5 +243,5 @@ AUTO_AGENT_PORT_MAX=26200
 Distributed under the MIT License. See `LICENSE` for more information.
 
 <div align="center">
-  <sub>Built with ❤️ by <a href="https://github.com/nobita329">Nobita</a> & contributors.</sub>
+  <sub>Built with ❤️ by <a href="https://github.com/froggylive">Froggy</a> & contributors.</sub>
 </div>

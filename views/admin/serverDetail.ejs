@@ -1,9 +1,9 @@
 <%- include('../partials/head', { title: (vm && vm.name ? vm.name : 'Server') + ' - Admin' }) %>
 <%- include('../partials/ambient') %>
+<%- include('../partials/sidebar') %>
 <div class="main-wrap">
 <%- include('../partials/topbar') %>
 <main class="content">
-<%- include('../partials/sidebar') %>
 
 <%
   const vmObj = (typeof vm !== 'undefined' && vm) || {};

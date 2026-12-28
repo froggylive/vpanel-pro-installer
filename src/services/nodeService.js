@@ -127,6 +127,37 @@ function pushHistoryPoint(cpuPct, memPct, rxKbps, txKbps) {
 }
 
 async function getNodeLiveStats(nodeId = 1) {
+  // Remote node: serve last heartbeat stats if available
+  try {
+    const nodeDoc = await collections.nodes.findOne({ id: Number(nodeId) });
+    if (nodeDoc && Number(nodeId) !== 1 && nodeDoc.host_stats) {
+      const hs = nodeDoc.host_stats || {};
+      const online = nodeIsOnline(nodeDoc);
+      return {
+        id: Number(nodeId),
+        name: nodeDoc.name || `Node ${nodeId}`,
+        hostname: hs.hostname || nodeDoc.fqdn || 'unknown',
+        status: online ? 'online' : 'offline',
+        location: nodeDoc.location_name || 'Remote Node',
+        ip: nodeDoc.fqdn || '0.0.0.0',
+        fqdn: nodeDoc.fqdn || '',
+        uptime_seconds: hs.uptime_seconds || 0,
+        process_uptime: hs.agent_uptime || 0,
+        os: hs.os || {},
+        cpu: hs.cpu || { model: 'Unknown', cores_count: 0, percent: 0, per_core: [], load_avg: ['0','0','0'] },
+        memory: hs.memory || { total_mb: nodeDoc.memory||0, used_mb: 0, free_mb: 0, percent: 0 },
+        swap: hs.swap || { total_mb:0, used_mb:0, free_mb:0, percent:0 },
+        disk: hs.disk || { total_bytes:0, used_bytes:0, free_bytes:0, total_gb:'0', used_gb:'0', free_gb:'0', percent:0 },
+        network: hs.network || { rx_bytes:0, tx_bytes:0, rx_kbps:0, tx_kbps:0 },
+        hypervisor: hs.hypervisor || { qemu_installed:false, qemu_version:'N/A', kvm_support:false, cloud_init:false, docker: !!(nodeDoc.capabilities||{}).docker, lxc: !!(nodeDoc.capabilities||{}).lxc },
+        vms: hs.vms || { total:0, running:0, stopped:0, allocated_memory_mb:0, allocated_cpus:0, active_top_vms:[] },
+        history: hs.history || { labels:[], cpu:[], memory:[], net_rx:[], net_tx:[] },
+        agent: { version: nodeDoc.agent_version, last_heartbeat_at: nodeDoc.last_heartbeat_at, capabilities: nodeDoc.capabilities||{}, status: nodeDoc.agent_status },
+        updated_at: nodeDoc.last_heartbeat_at || new Date().toISOString(),
+      };
+    }
+  } catch (_) {}
+
   const cpus = os.cpus();
   const totalMem = os.totalmem();
   const freeMem = os.freemem();
@@ -277,6 +308,19 @@ async function ensureDefaults() {
     });
   }
 
+  // Backfill agent fields for existing nodes
+  try {
+    const missing = await collections.nodes.find({ $or: [{ agent_token: { $exists: false } }, { agent_token: null }, { enroll_token: { $exists: false } }, { enroll_token: null }] }).toArray();
+    for (const n of missing) {
+      const $set = { updated_at: new Date().toISOString() };
+      if (!n.agent_token) $set.agent_token = genToken('node');
+      if (!n.agent_secret) $set.agent_secret = genToken('secret');
+      if (!n.enroll_token) $set.enroll_token = genToken('enroll');
+      if (!n.agent_status) $set.agent_status = n.last_heartbeat_at ? 'online' : 'pending';
+      await collections.nodes.updateOne({ id: n.id }, { $set });
+    }
+  } catch (_) {}
+
   // 2. Ensure default Node
   const nodeCount = await collections.nodes.countDocuments();
   if (nodeCount === 0) {
@@ -364,6 +408,7 @@ async function listNodes(filterQuery = '') {
       allocatedMem += parseInt(v.memory, 10) || 0;
       allocatedDiskMb += parseInt(String(v.disk_size||'0').replace(/[^0-9.]/g,''), 10) * 1024 || 0;
     });
+    const online = nodeIsOnline(n) || (Number(n.id) === 1);
     const item = {
       ...n,
       location: loc,
@@ -372,6 +417,8 @@ async function listNodes(filterQuery = '') {
       allocated_memory: allocatedMem,
       allocated_disk: allocatedDiskMb,
       allocations_count: await collections.node_allocations.countDocuments({ node_id: n.id }),
+      online,
+      status: online ? 'online' : (n.last_heartbeat_at ? 'offline' : 'pending'),
     };
     if (q) {
       const match = [item.name,item.fqdn,loc.short,loc.long].join(' ').toLowerCase().includes(q);
@@ -416,6 +463,7 @@ async function getNode(id) {
     allocatedDisk += parseInt(v.disk_size, 10) || 0;
   });
 
+  const online = nodeIsOnline(node) || (Number(node.id) === 1);
   return {
     ...node,
     location: loc,
@@ -424,7 +472,13 @@ async function getNode(id) {
     allocated_memory: allocatedMem,
     allocated_disk: allocatedDisk,
     allocations,
+    online,
+    status: online ? 'online' : (node.last_heartbeat_at ? 'offline' : 'pending'),
   };
+}
+
+function genToken(prefix='wh'){
+  return prefix + '_' + require('crypto').randomBytes(18).toString('hex');
 }
 
 async function createNode(data) {
@@ -449,11 +503,21 @@ async function createNode(data) {
     disk_overallocate: parseInt(data.disk_overallocate, 10) || 0,
     daemonListen: parseInt(data.daemonListen, 10) || 8080,
     daemonSFTP: parseInt(data.daemonSFTP, 10) || 2022,
-    daemonBase: String(data.daemonBase || config.vmsDir || '/workspaces/vm/vpanel-pro/vms').trim(),
+    daemonBase: String(data.daemonBase || config.vmsDir || '/var/lib/wardenhost').trim(),
     token_id: `vpanel_node_${id}`,
     token: `vpanel_sec_${Math.random().toString(36).substring(2, 12)}`,
+    // WardenHost Agent enrollment
+    agent_token: genToken('node'),
+    agent_secret: genToken('secret'),
+    enroll_token: genToken('enroll'),
+    agent_version: null,
+    agent_status: 'pending',
+    last_heartbeat_at: null,
+    capabilities: {},
+    host_stats: null,
+    node_type: String(data.node_type || 'general').trim(), // general|lxc|docker
     server_limit: data.server_limit ? parseInt(data.server_limit, 10) : null,
-    app_name: String(data.app_name || 'vPanel Pro').trim(),
+    app_name: String(data.app_name || 'WardenHost').trim(),
     sort_order: id,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -602,41 +666,118 @@ async function updateAllocationAlias(nodeId, allocId, alias) {
   return true;
 }
 
-// ── Pterodactyl Configuration & Auto-Deploy Token ───────────────────────────
+// ── WardenHost Node Agent Enrollment ────────────────────────────────────────
+
+function panelUrl() {
+  return (config.panelUrl || process.env.PANEL_URL || 'http://127.0.0.1:3001').replace(/\/$/,'');
+}
 
 function generateNodeConfigYaml(node) {
   const n = node || {};
-  return `# Generated by vPanel Pro - Pterodactyl-Compatible Wings Daemon Config
-debug: false
-uuid: "${n.token_id || 'vpanel-node-1'}"
-token_id: "${n.token_id || 'vpanel-node-1'}"
-token: "${n.token || 'vpanel-node-secret'}"
-api:
-  host: "0.0.0.0"
-  port: ${n.daemonListen || 8080}
-  ssl:
-    enabled: ${n.scheme === 'https'}
-    cert: "/etc/letsencrypt/live/${n.fqdn || 'localhost'}/fullchain.pem"
-    key: "/etc/letsencrypt/live/${n.fqdn || 'localhost'}/privkey.pem"
-  upload_limit: 100
-system:
-  root_directory: "/var/lib/pterodactyl"
-  data: "${n.daemonBase || '/var/lib/pterodactyl/volumes'}"
-  archive_directory: "/var/lib/pterodactyl/archives"
-  backup_directory: "/var/lib/pterodactyl/backups"
-  sftp:
-    bind_port: ${n.daemonSFTP || 2022}
-allowed_mounts: []
-remote: "http://${n.fqdn || 'localhost'}:3001"
-`;
+  return JSON.stringify({
+    panel_url: panelUrl(),
+    node_id: n.id,
+    agent_token: n.agent_token,
+    agent_secret: n.agent_secret,
+    node_name: n.name,
+  }, null, 2);
 }
 
 function generateDeployToken(node) {
-  const token = (node && node.token) || 'vpanel_deploy_token_live';
-  const nodeId = (node && node.id) || 1;
-  const panelUrl = `http://${(node && node.fqdn) || 'localhost'}:3001`;
-  const cmd = `cd /etc/pterodactyl && sudo wings configure --panel-url ${panelUrl} --token ${token} --node ${nodeId}`;
-  return { token, node: nodeId, command: cmd };
+  const n = node || {};
+  const token = n.enroll_token || n.agent_token || '';
+  const nodeId = n.id || 1;
+  const cmd = `curl -fsSL ${panelUrl()}/api/agent/install.sh | sudo bash -s -- --panel ${panelUrl()} --node ${nodeId} --token ${token}`;
+  return { token, node: nodeId, command: cmd, agent_token: n.agent_token, enroll_token: n.enroll_token };
+}
+
+function getAgentInstallCommand(node) {
+  return generateDeployToken(node).command;
+}
+
+async function regenerateEnrollToken(nodeId) {
+  const node = await collections.nodes.findOne({ id: Number(nodeId) });
+  if (!node) throw new Error('Node not found');
+  const enroll_token = genToken('enroll');
+  const agent_secret = genToken('secret');
+  await collections.nodes.updateOne({ id: Number(nodeId) }, { $set: { enroll_token, agent_secret, updated_at: new Date().toISOString() } });
+  return getNode(nodeId);
+}
+
+async function getNodeByAgentToken(agentToken) {
+  if (!agentToken) return null;
+  return collections.nodes.findOne({ agent_token: String(agentToken) });
+}
+
+async function enrollAgent({ enroll_token, agent_token, hostname, agent_version, capabilities, host_stats, stats }) {
+  // Accept either enroll_token (first time) or agent_token+secret pair handled by caller
+  const node = await collections.nodes.findOne({ enroll_token: String(enroll_token) });
+  if (!node) throw new Error('Invalid enrollment token');
+  const updates = {
+    agent_status: 'online',
+    last_heartbeat_at: new Date().toISOString(),
+    agent_version: agent_version || node.agent_version || null,
+    capabilities: capabilities || node.capabilities || {},
+    host_stats: (host_stats || stats) || node.host_stats || null,
+    updated_at: new Date().toISOString(),
+  };
+  if (hostname && (!node.fqdn || node.fqdn === 'localhost')) updates.fqdn = String(hostname);
+  await collections.nodes.updateOne({ id: node.id }, { $set: updates });
+  const fresh = await collections.nodes.findOne({ id: node.id });
+  return { node: fresh, agent_token: fresh.agent_token, agent_secret: fresh.agent_secret, panel_url: panelUrl() };
+}
+
+async function recordHeartbeat({ agent_token, agent_secret, agent_version, capabilities, host_stats, stats, containers }) {
+  const node = await collections.nodes.findOne({ agent_token: String(agent_token) });
+  if (!node) throw new Error('Unknown node agent token');
+  if (String(node.agent_secret) !== String(agent_secret)) throw new Error('Invalid node agent secret');
+  const updates = {
+    agent_status: 'online',
+    last_heartbeat_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+  if (agent_version) updates.agent_version = agent_version;
+  if (capabilities) updates.capabilities = capabilities;
+  const hs = host_stats || stats || null;
+  if (hs) updates.host_stats = hs;
+  if (Array.isArray(containers)) updates.containers = containers.slice(0, 500);
+  await collections.nodes.updateOne({ id: node.id }, { $set: updates });
+  // return pending tasks
+  const tasks = await collections.node_tasks.find({ node_id: node.id, status: 'pending' }).sort({ id: 1 }).limit(20).toArray();
+  if (tasks.length) {
+    const ids = tasks.map(t=>t.id);
+    await collections.node_tasks.updateMany({ id: { $in: ids } }, { $set: { status: 'dispatched', dispatched_at: new Date().toISOString() } });
+  }
+  return { ok: true, node_id: node.id, tasks };
+}
+
+async function reportTaskResult({ agent_token, agent_secret, task_id, status, result, error }) {
+  const node = await collections.nodes.findOne({ agent_token: String(agent_token) });
+  if (!node) throw new Error('Unknown node agent token');
+  if (String(node.agent_secret) !== String(agent_secret)) throw new Error('Invalid node agent secret');
+  await collections.node_tasks.updateOne({ id: Number(task_id), node_id: node.id }, { $set: { status: status || 'done', result: result || null, error: error || null, completed_at: new Date().toISOString() } });
+  return { ok: true };
+}
+
+async function queueNodeTask(nodeId, type, payload = {}) {
+  const node = await collections.nodes.findOne({ id: Number(nodeId) });
+  if (!node) throw new Error('Node not found');
+  const id = await getNextId('node_tasks');
+  const task = { id, node_id: node.id, type, payload, status: 'pending', created_at: new Date().toISOString() };
+  await collections.node_tasks.insertOne(task);
+  return task;
+}
+
+async function listNodeTasks(nodeId, limit=50) {
+  return collections.node_tasks.find({ node_id: Number(nodeId) }).sort({ id: -1 }).limit(limit).toArray();
+}
+
+function nodeIsOnline(node) {
+  if (!node) return false;
+  if (Number(node.id) === 1 && !node.last_heartbeat_at) return true; // local default node
+  if (!node.last_heartbeat_at) return false;
+  const age = Date.now() - new Date(node.last_heartbeat_at).getTime();
+  return age < 90 * 1000; // 90s heartbeat window
 }
 
 // ── Mass Actions & Controls ─────────────────────────────────────────────────
@@ -705,6 +846,15 @@ module.exports = {
   updateAllocationAlias,
   generateNodeConfigYaml,
   generateDeployToken,
+  getAgentInstallCommand,
+  regenerateEnrollToken,
+  getNodeByAgentToken,
+  enrollAgent,
+  recordHeartbeat,
+  reportTaskResult,
+  queueNodeTask,
+  listNodeTasks,
+  nodeIsOnline,
   massUpdateAppName,
   massWingsControl,
   getNodeLogs,

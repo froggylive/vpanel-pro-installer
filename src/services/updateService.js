@@ -65,7 +65,7 @@ class UpdateService extends EventEmitter {
     }
 
     const currentVersion = this.getCurrentVersion();
-    const repo = settings.get('update.repo') || 'nobita329/vpanel-pro';
+    const repo = settings.get('update.repo') || 'froggylive/vpanel-pro';
     const channel = settings.get('update.channel') || 'stable';
     const ignoredVer = settings.get('update.ignored_version') || '';
 

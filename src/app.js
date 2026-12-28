@@ -31,6 +31,11 @@ function createWebApp() {
     res.locals.settings = settings.all();
     res.locals.user = null;
     res.locals.uploadUrl = (p) => p ? (String(p).startsWith('http') ? p : `/uploads${String(p).startsWith('/uploads') ? '' : '/'}${p}`) : '';
+    try {
+      const cssPath = path.join(config.root, 'public/css/panel.css');
+      const jsPath = path.join(config.root, 'public/js/panel.js');
+      res.locals.assetVersion = String(Math.max(fs.statSync(cssPath).mtimeMs|0, fs.statSync(jsPath).mtimeMs|0));
+    } catch (_) { res.locals.assetVersion = '1'; }
     next();
   });
   app.use(express.static(path.join(config.root, 'public')));

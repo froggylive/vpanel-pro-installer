@@ -77,6 +77,53 @@ document.getElementById('clearBootBtn').onclick=()=>{ if(confirm('Clear boot log
 document.getElementById('fullscreenBtn').onclick=()=>{ const el=activeView==='bootlog'?bootEl:activeView==='vnc'?document.getElementById('vncWrap'):document.getElementById('terminal'); if(!document.fullscreenElement) el.requestFullscreen?.(); else document.exitFullscreen?.(); setTimeout(()=>{ fit.fit(); socket?.emit('console:resize',{sessionId:1,cols:term.cols,rows:term.rows}); if(activeView==='bootlog') bootEl.scrollTop=bootEl.scrollHeight; },200); };
 ensureSocket(); connectTerminal(); if(activeView==='bootlog') switchView('bootlog');
 </script>
+
+<div class="card" style="margin-top:16px">
+  <div class="card-h"><div class="card-t">SSH Access / Tunnels</div><div class="muted2" style="font-size:12px">Generate shareable access for this VPS</div></div>
+  <div class="card-b">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+      <button class="btn btn-primary" onclick="genPinggy()" id="btnPinggy">Generate Pinggy TCP (SSH :22)</button>
+      <button class="btn" onclick="genSshx()" id="btnSshx">Generate SSHX Link</button>
+      <button class="btn" onclick="loadTunnels()">Refresh</button>
+    </div>
+    <div id="tunnelOut" style="font-size:13px;line-height:1.8">
+      <div class="muted2">No tunnel generated yet.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+async function genPinggy(){
+  const btn=document.getElementById('btnPinggy'); const out=document.getElementById('tunnelOut');
+  btn.disabled=true; btn.textContent='Generating...';
+  try{
+    const r=await VP.api(`/server/${vmId}/tunnel/pinggy`,{method:'POST'});
+    out.innerHTML = `<div><span class="muted">Pinggy TCP:</span> <code style="user-select:all">${r.url}</code> <button class="btn btn-sm" onclick="navigator.clipboard.writeText('${r.url}')">Copy</button></div><div class="muted2" style="font-size:12px;margin-top:4px">Connect: <code>ssh root@${r.url.replace('tcp://','').split(':')[0]} -p ${r.url.split(':').pop()}</code></div>`;
+    VP.toast('Pinggy tunnel ready','success');
+  }catch(e){ out.innerHTML = `<div style="color:#fca5a5">${e.message||'Failed'}</div>`; VP.toast(e.message,'error'); }
+  finally{ btn.disabled=false; btn.textContent='Generate Pinggy TCP (SSH :22)'; }
+}
+async function genSshx(){
+  const btn=document.getElementById('btnSshx'); const out=document.getElementById('tunnelOut');
+  btn.disabled=true; btn.textContent='Generating...';
+  try{
+    const r=await VP.api(`/server/${vmId}/tunnel/sshx`,{method:'POST'});
+    out.innerHTML = `<div><span class="muted">SSHX:</span> <a href="${r.url}" target="_blank" style="color:#fff;text-decoration:underline">${r.url}</a> <button class="btn btn-sm" onclick="navigator.clipboard.writeText('${r.url}')">Copy</button></div>`;
+    VP.toast('SSHX link ready','success');
+  }catch(e){ out.innerHTML = `<div style="color:#fca5a5">${e.message||'Failed'}</div>`; VP.toast(e.message,'error'); }
+  finally{ btn.disabled=false; btn.textContent='Generate SSHX Link'; }
+}
+async function loadTunnels(){
+  try{
+    const r=await VP.api(`/server/${vmId}/tunnel/status`);
+    const parts=[];
+    if(r.pinggy) parts.push(`<div><span class="muted">Pinggy TCP:</span> <code style="user-select:all">${r.pinggy}</code> <button class="btn btn-sm" onclick="navigator.clipboard.writeText('${r.pinggy}')">Copy</button><div class="muted2" style="font-size:12px;margin-top:4px">Connect: <code>ssh root@${r.pinggy.replace('tcp://','').split(':')[0]} -p ${r.pinggy.split(':').pop()}</code></div></div>`);
+    if(r.sshx) parts.push(`<div style="margin-top:8px"><span class="muted">SSHX:</span> <a href="${r.sshx}" target="_blank" style="color:#fff;text-decoration:underline">${r.sshx}</a> <button class="btn btn-sm" onclick="navigator.clipboard.writeText('${r.sshx}')">Copy</button></div>`);
+    if(parts.length) document.getElementById('tunnelOut').innerHTML = parts.join('');
+  }catch(e){}
+}
+loadTunnels();
+</script>
 </main>
 </div>
 <%- include('../../partials/foot') %>

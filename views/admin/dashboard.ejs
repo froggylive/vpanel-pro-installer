@@ -32,21 +32,29 @@
       <div class="card-h"><div class="card-t">Node Overview</div><a href="/admin/nodes" class="btn btn-sm">Manage Nodes</a></div>
       <div class="card-b">
         <div class="grid g-2">
-          <% const nodeCards = nodes.length ? nodes : [{id:host.id||1,name:host.name||'Local Node',fqdn:host.fqdn||host.hostname||'localhost',status:host.status||'online',cpu:host.cpu,memory:host.memory,disk:host.disk,vms_count:host.vms?.total||vms.length,hypervisor:host.hypervisor}]; %>
-          <% nodeCards.slice(0,4).forEach(n => { const cpuPct = n.cpu?.percent ?? null; const memPct = n.memory?.percent ?? null; const diskPct = n.disk?.percent ?? null; %>
+          <%
+            const nodeCards = (nodes.length ? nodes : [{id:host.id||1,name:host.name||'Local Node',fqdn:host.fqdn||host.hostname||'localhost',status:host.status||'online',cpu:host.cpu,memory:host.memory,disk:host.disk,vms_count:host.vms?.total||vms.length,hypervisor:host.hypervisor}]).map(n => {
+              const live = (host && (Number(n.id) === Number(host.id||1) || (nodes.length <= 1))) ? host : null;
+              const cpuObj = (n.cpu && typeof n.cpu === 'object') ? n.cpu : (live && live.cpu ? live.cpu : null);
+              const memObj = (n.memory && typeof n.memory === 'object' && n.memory.total_mb != null) ? n.memory : (live && live.memory ? live.memory : null);
+              const diskObj = (n.disk && typeof n.disk === 'object' && n.disk.total_gb != null) ? n.disk : (live && live.disk ? live.disk : null);
+              return { ...n, _cpu: cpuObj, _mem: memObj, _disk: diskObj, _status: (live && live.status) || n.status || 'online', _vms: (live && live.vms && live.vms.total != null) ? live.vms.total : (n.vms_count ?? n.vm_count ?? n.servers_count ?? 0) };
+            });
+          %>
+          <% nodeCards.slice(0,4).forEach(n => { const cpuPct = n._cpu?.percent ?? null; const memPct = n._mem?.percent ?? null; const diskPct = n._disk?.percent ?? null; %>
             <div class="card" style="background:#111">
               <div class="card-b">
                 <div style="display:flex;justify-content:space-between;gap:12px;margin-bottom:12px">
                   <div><div style="font-weight:600;color:#fff"><%= n.name %></div><div class="muted2 mono" style="font-size:11px"><%= n.fqdn || n.hostname || '—' %></div></div>
-                  <span class="badge <%= (n.status||'online')==='online'?'badge-green':'badge-red' %>"><%= n.status || 'online' %></span>
+                  <span class="badge <%= (n._status||'online')==='online'?'badge-green':'badge-red' %>"><%= n._status || 'online' %></span>
                 </div>
-                <div class="kv"><span class="k">CPU</span><span class="v"><%= n.cpu?.model ? n.cpu.model.split('@')[0].slice(0,28) : 'Unavailable' %></span></div>
-                <div class="kv"><span class="k">RAM</span><span class="v"><%= n.memory ? `${n.memory.used_mb} / ${n.memory.total_mb} MB` : (n.memory_mb?`${n.memory_mb} MB`:'Unavailable') %></span></div>
-                <div class="kv"><span class="k">Disk</span><span class="v"><%= n.disk ? `${n.disk.used_gb} / ${n.disk.total_gb} GB` : (n.disk_gb?`${n.disk_gb} GB`:'Unavailable') %></span></div>
-                <div class="kv"><span class="k">VMs</span><span class="v"><%= n.vms_count ?? n.vm_count ?? n.servers_count ?? 0 %></span></div>
+                <div class="kv"><span class="k">CPU</span><span class="v"><%= n._cpu?.model ? String(n._cpu.model).split('@')[0].slice(0,28).trim() : (n._cpu?.cores_count ? (n._cpu.cores_count + ' cores') : '—') %></span></div>
+                <div class="kv"><span class="k">RAM</span><span class="v"><%= n._mem ? `${n._mem.used_mb} / ${n._mem.total_mb} MB` : (n.memory_mb ? `${n.memory_mb} MB` : (typeof n.memory === 'number' ? `${n.memory} MB` : '—')) %></span></div>
+                <div class="kv"><span class="k">Disk</span><span class="v"><%= n._disk ? `${n._disk.used_gb} / ${n._disk.total_gb} GB` : (n.disk_gb ? `${n.disk_gb} GB` : (typeof n.disk === 'number' ? `${n.disk} GB` : '—')) %></span></div>
+                <div class="kv"><span class="k">VMs</span><span class="v"><%= n._vms %></span></div>
                 <div style="margin-top:12px;display:grid;gap:8px">
-                  <div><div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted2);margin-bottom:4px"><span>CPU</span><span><%= cpuPct==null?'Unavailable':cpuPct+'%' %></span></div><div class="progress"><span style="width:<%= Math.min(100,Number(cpuPct||0)) %>%"></span></div></div>
-                  <div><div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted2);margin-bottom:4px"><span>Memory</span><span><%= memPct==null?'Unavailable':memPct+'%' %></span></div><div class="progress"><span style="width:<%= Math.min(100,Number(memPct||0)) %>%"></span></div></div>
+                  <div><div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted2);margin-bottom:4px"><span>CPU</span><span><%= cpuPct==null?'—':cpuPct+'%' %></span></div><div class="progress"><span style="width:<%= Math.min(100,Number(cpuPct||0)) %>%"></span></div></div>
+                  <div><div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted2);margin-bottom:4px"><span>Memory</span><span><%= memPct==null?'—':memPct+'%' %></span></div><div class="progress"><span style="width:<%= Math.min(100,Number(memPct||0)) %>%"></span></div></div>
                 </div>
                 <div style="margin-top:14px"><a href="/admin/nodes/<%= n.id || 1 %>" class="btn btn-sm">View Node</a></div>
               </div>

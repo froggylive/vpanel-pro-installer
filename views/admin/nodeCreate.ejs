@@ -1,9 +1,8 @@
 <%- include('../partials/head', { title: 'New Node - Admin' }) %>
-<%- include('../partials/ambient') %>
+<%- include('../partials/sidebar', { activePage:'admin-nodes', navArea:'admin' }) %>
 <div class="main-wrap">
-<%- include('../partials/topbar') %>
+<%- include('../partials/topbar', { breadcrumbs:[{label:'Admin',href:'/admin'},{label:'Nodes',href:'/admin/nodes'},{label:'New Node'}] }) %>
 <main class="content">
-<%- include('../partials/sidebar') %>
 
 <%
   const locList = (typeof locations !== 'undefined' && locations) || [

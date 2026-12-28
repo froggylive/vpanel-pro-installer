@@ -1,9 +1,9 @@
 <%- include('../partials/head', { title: 'Create Virtual Machine' }) %>
 <%- include('../partials/ambient') %>
+<%- include('../partials/sidebar') %>
 <div class="main-wrap">
 <%- include('../partials/topbar') %>
 <main class="content">
-<%- include('../partials/sidebar') %>
 <div class="main">
   <div class="flex-between mb-3">
     <div>
@@ -21,37 +21,6 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:-2px;margin-right:4px"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
       Back to Servers
     </a>
-  </div>
-
-  <!-- Quick Template Presets -->
-  <div class="card mb-4" style="background:var(--glass);border:1px solid var(--border);padding:18px">
-    <div class="flex-between mb-2">
-      <div style="font-weight:600;font-size:14px">⚡ Quick Sizing Presets</div>
-      <span class="muted text-sm">Click a preset to auto-configure hardware resources</span>
-    </div>
-    <div class="grid grid-4" style="gap:12px">
-      <button type="button" class="preset-card" onclick="applyPreset(1, 1024, '10G', this)">
-        <div class="preset-name">⚡ Starter</div>
-        <div class="preset-spec">1 vCPU · 1024 MB RAM</div>
-        <div class="preset-disk">10 GB SSD</div>
-      </button>
-      <button type="button" class="preset-card active" onclick="applyPreset(2, 2048, '20G', this)">
-        <div class="preset-badge">Popular</div>
-        <div class="preset-name">🚀 Standard</div>
-        <div class="preset-spec">2 vCPUs · 2048 MB RAM</div>
-        <div class="preset-disk">20 GB SSD</div>
-      </button>
-      <button type="button" class="preset-card" onclick="applyPreset(4, 4096, '40G', this)">
-        <div class="preset-name">🔥 Compute / Dev</div>
-        <div class="preset-spec">4 vCPUs · 4096 MB RAM</div>
-        <div class="preset-disk">40 GB SSD</div>
-      </button>
-      <button type="button" class="preset-card" onclick="applyPreset(8, 8192, '80G', this)">
-        <div class="preset-name">💎 Powerhouse</div>
-        <div class="preset-spec">8 vCPUs · 8192 MB RAM</div>
-        <div class="preset-disk">80 GB SSD</div>
-      </button>
-    </div>
   </div>
 
   <div class="grid" style="grid-template-columns: 1fr 340px; gap: 24px; align-items: start;">
@@ -106,14 +75,38 @@
       <!-- 2. Hardware Resources -->
       <div class="card" style="padding:22px">
         <div class="card-t" style="margin-bottom:18px;font-size:16px">2 · Hardware Sizing &amp; Resources</div>
-        <div class="form-group mb-4">
-          <label style="font-weight:600;font-size:13px">Virtualization Type</label>
-          <select id="fVirt" style="width:100%">
-            <option value="qemu" selected>QEMU (software emulation, works everywhere)</option>
-            <option value="kvm">KVM (hardware acceleration, requires /dev/kvm)</option>
-            <option value="lxc">LXC (container) - Docker/LXC runtime on node</option>
+        <div class="grid grid-2" style="gap:14px;margin-bottom:16px">
+          <div class="form-group">
+            <label style="font-weight:600;font-size:13px">Virtualization Type</label>
+            <select id="fVirt" style="width:100%" onchange="onVirtChange()">
+              <option value="lxc" selected>LXC (Native Linux Container)</option>
+              <option value="kvm">KVM (Full Virtual Machine)</option>
+              <option value="docker">Docker (Container)</option>
+              <option value="qemu">QEMU (Software VM emulation)</option>
+            </select>
+            <div class="muted text-sm" style="margin-top:6px">LXC = real Linux container. KVM = full VM (requires /dev/kvm). Docker = Docker container backend.</div>
+          </div>
+          <div class="form-group">
+            <label style="font-weight:600;font-size:13px">Node Allocation</label>
+            <select id="fNodeMode" style="width:100%" onchange="onNodeModeChange()">
+              <option value="auto" selected>Automatic (best available node)</option>
+              <option value="manual">Manual (select node)</option>
+            </select>
+            <div class="muted text-sm" style="margin-top:6px">Automatic picks an online node with enough capacity for the selected virtualization.</div>
+          </div>
+        </div>
+
+        <div class="form-group mb-4" id="nodeSelectWrap" style="display:none">
+          <label style="font-weight:600;font-size:13px">Target Node</label>
+          <select id="fNodeId" style="width:100%">
+            <option value="">Select a node...</option>
+            <% (nodes || []).forEach(function(n){ %>
+              <option value="<%= n.id %>" data-online="<%= n.online ? '1' : '0' %>" data-mem="<%= n.memory || 0 %>" data-disk="<%= n.disk || 0 %>" data-allocmem="<%= n.allocated_memory || 0 %>" data-allocdisk="<%= n.allocated_disk || 0 %>" data-name="<%= n.name %>">
+                <%= n.name %> — <%= n.location ? (n.location.short || n.location.long || 'Local') : 'Local' %> (<%= n.online ? 'Online' : 'Offline' %>, RAM <%= n.memory || 0 %>MB, Disk <%= n.disk || 0 %>MB)
+              </option>
+            <% }) %>
           </select>
-          <div class="muted text-sm" style="margin-top:6px">KVM is fastest on supported hosts. QEMU works without KVM. LXC creates a lightweight container (Docker-backed on this node) in the same panel.</div>
+          <div id="nodeHint" class="muted text-sm" style="margin-top:6px">Only choose nodes that support the selected virtualization type and have free capacity.</div>
         </div>
         
         <!-- vCPUs -->
@@ -123,8 +116,8 @@
             <span id="cpuValBadge" class="pill pill-blue mono font-bold">2 Cores</span>
           </div>
           <div class="flex" style="gap:14px;align-items:center">
-            <input type="range" min="1" max="16" step="1" value="<%= settings['vm.default_cpus'] || '2' %>" id="fCpusRange" style="flex:1" oninput="syncCpu(this.value)"/>
-            <input type="number" min="1" max="32" value="<%= settings['vm.default_cpus'] || '2' %>" id="fCpus" style="width:75px" oninput="syncCpu(this.value)"/>
+            <input type="range" min="1" max="200" step="1" value="<%= settings['vm.default_cpus'] || '2' %>" id="fCpusRange" style="flex:1" oninput="syncCpu(this.value)"/>
+            <input type="number" min="1" max="200" value="<%= settings['vm.default_cpus'] || '2' %>" id="fCpus" style="width:75px" oninput="syncCpu(this.value)"/>
           </div>
         </div>
 
@@ -135,8 +128,8 @@
             <span id="memValBadge" class="pill pill-green mono font-bold">2048 MB (2.0 GB)</span>
           </div>
           <div class="flex" style="gap:14px;align-items:center">
-            <input type="range" min="512" max="16384" step="256" value="<%= settings['vm.default_memory'] || '2048' %>" id="fMemRange" style="flex:1" oninput="syncMem(this.value)"/>
-            <input type="number" min="256" max="65536" step="128" value="<%= settings['vm.default_memory'] || '2048' %>" id="fMem" style="width:90px" oninput="syncMem(this.value)"/>
+            <input type="range" min="512" max="614400" step="512" value="<%= settings['vm.default_memory'] || '2048' %>" id="fMemRange" style="flex:1" oninput="syncMem(this.value)"/>
+            <input type="number" min="256" max="614400" step="128" value="<%= settings['vm.default_memory'] || '2048' %>" id="fMem" style="width:90px" oninput="syncMem(this.value)"/>
           </div>
           <div class="flex mt-2" style="gap:6px">
             <button type="button" class="btn btn-sm" onclick="syncMem(1024)">1 GB</button>
@@ -533,7 +526,7 @@ function filterOs(category, btn) {
 }
 
 function syncCpu(v) {
-  v = Math.max(1, Math.min(32, parseInt(v, 10) || 1));
+  v = Math.max(1, Math.min(200, parseInt(v, 10) || 1));
   document.getElementById('fCpus').value = v;
   document.getElementById('fCpusRange').value = v;
   document.getElementById('cpuValBadge').textContent = v + (v === 1 ? ' Core' : ' Cores');
@@ -541,7 +534,7 @@ function syncCpu(v) {
 }
 
 function syncMem(v) {
-  v = Math.max(256, Math.min(65536, parseInt(v, 10) || 512));
+  v = Math.max(256, Math.min(614400, parseInt(v, 10) || 512));
   document.getElementById('fMem').value = v;
   document.getElementById('fMemRange').value = v;
   const gb = (v / 1024).toFixed(1);
@@ -617,6 +610,13 @@ function updateSummary() {
   document.getElementById('sumOwner').textContent = owner;
 }
 
+function onNodeModeChange(){
+  const mode = (document.getElementById('fNodeMode')||{}).value || 'auto';
+  const wrap = document.getElementById('nodeSelectWrap');
+  if (wrap) wrap.style.display = (mode === 'manual') ? 'block' : 'none';
+}
+function onVirtChange(){ if (typeof updateSummary==='function') updateSummary(); }
+
 async function createVm() {
   const nameInput = document.getElementById('fName');
   const rawName = nameInput.value.trim();
@@ -644,6 +644,11 @@ async function createVm() {
   fd.append('disk_size', (document.getElementById('fDisk').value || '20G').toUpperCase());
   fd.append('ssh_port', document.getElementById('fPort').value || '');
   fd.append('virt', (document.getElementById('fVirt')||{}).value || 'qemu');
+  const nodeMode = (document.getElementById('fNodeMode')||{}).value || 'auto';
+  fd.append('node_mode', nodeMode);
+  const nodeId = (document.getElementById('fNodeId')||{}).value || '';
+  if (nodeMode === 'manual' && nodeId) fd.append('node_id', nodeId);
+  if (nodeMode === 'auto') fd.append('node_id', ''); // let backend decide
   
   const rawFwds = document.getElementById('fFwdCustom').value || '';
   const parsedFwds = rawFwds.split(',').map(s=>s.trim()).filter(Boolean).map(p=>{

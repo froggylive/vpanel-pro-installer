@@ -8,11 +8,11 @@
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px"><h1 class="page-title" style="margin:0"><%= currentVm.name %></h1><span class="badge <%= currentVm.status==='running'?'badge-green':currentVm.status==='suspended'?'badge-red':'badge-gray' %>" id="statusBadge"><%= currentVm.status %></span></div>
       <p class="page-sub mono">#<%= currentVm.id %> · <%= currentVm.ssh_port?`127.0.0.1:${currentVm.ssh_port}`:'No IP' %> · <%= currentVm.node_name||'Local Node' %></p>
     </div>
-    <div class="page-actions">
-      <button class="btn btn-primary" onclick="power('start')">Start</button>
-      <button class="btn" onclick="power('restart')">Restart</button>
-      <button class="btn" onclick="power('stop')">Stop</button>
-      <button class="btn btn-danger" onclick="power('kill')">Force Stop</button>
+    <div class="page-actions" id="powerActions">
+      <button class="btn btn-primary" id="btnStart" onclick="power('start')" style="<%= currentVm.status==='running'?'display:none':'' %>">Start</button>
+      <button class="btn" id="btnRestart" onclick="power('restart')" style="<%= currentVm.status!=='running'?'display:none':'' %>">Restart</button>
+      <button class="btn" id="btnStop" onclick="power('stop')" style="<%= currentVm.status!=='running'?'display:none':'' %>">Stop</button>
+      <button class="btn btn-danger" id="btnKill" onclick="power('kill')" style="<%= currentVm.status!=='running'?'display:none':'' %>">Force Stop</button>
     </div>
   </div>
   <div class="tabs">
@@ -38,6 +38,12 @@
       <div class="kv"><span class="k">Node</span><span class="v"><%= currentVm.node_name||'Local Node' %></span></div>
       <div class="kv"><span class="k">OS</span><span class="v"><%= currentVm.os_name || currentVm.os_type || '—' %></span></div>
       <div class="kv"><span class="k">IP / SSH</span><span class="v mono"><%= currentVm.ssh_port?`127.0.0.1:${currentVm.ssh_port}`:'—' %></span></div>
+      <div class="kv"><span class="k">Root User</span><span class="v mono" style="display:flex;align-items:center;gap:8px">root <button class="btn btn-sm" onclick="navigator.clipboard.writeText('root');VP.toast('Copied','success')" style="padding:2px 8px;font-size:11px">Copy</button></span></div>
+      <div class="kv"><span class="k">Root Password</span><span class="v mono" style="display:flex;align-items:center;gap:8px">
+        <span id="rootPass" style="filter:blur(5px);user-select:none;transition:filter .15s"><%= currentVm.password || '—' %></span>
+        <button class="btn btn-sm" id="togglePassBtn" onclick="(function(){const p=document.getElementById('rootPass');const b=document.getElementById('togglePassBtn');const hidden=p.style.filter!=='none';p.style.filter=hidden?'none':'blur(5px)';p.style.userSelect=hidden?'all':'none';b.textContent=hidden?'Hide':'Show';})()" style="padding:2px 8px;font-size:11px">Show</button>
+        <button class="btn btn-sm" onclick="navigator.clipboard.writeText(document.getElementById('rootPass').textContent);VP.toast('Copied','success')" style="padding:2px 8px;font-size:11px">Copy</button>
+      </span></div>
       <div class="kv"><span class="k">Memory</span><span class="v"><%= (Number(currentVm.memory||0)/1024).toFixed(1) %> GB</span></div>
       <div class="kv"><span class="k">vCPUs</span><span class="v"><%= currentVm.cpus %></span></div>
       <div class="kv"><span class="k">Disk</span><span class="v"><%= currentVm.disk_size %></span></div>
@@ -47,19 +53,80 @@
       <% recent.forEach(l => { %><div style="padding:12px 18px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:12px"><div><div style="font-size:13px;font-weight:500"><%= l.event %></div><div class="muted2" style="font-size:12px"><%= l.details ? JSON.stringify(l.details).slice(0,100) : '' %></div></div><div class="muted2" style="font-size:12px;white-space:nowrap"><%= new Date(l.created_at||l.created||Date.now()).toLocaleString() %></div></div><% }) %>
     </div></div>
   </div>
+
+  <div class="card" style="margin-top:20px">
+    <div class="card-h"><div class="card-t">SSH Access / Tunnels</div><div class="muted2" style="font-size:12px">Generate shareable access for this VPS</div></div>
+    <div class="card-b">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        <button class="btn btn-primary" onclick="genPinggy()" id="btnPinggy">Generate Pinggy TCP (SSH :22)</button>
+        <button class="btn" onclick="genSshx()" id="btnSshx">Generate SSHX Link</button>
+        <button class="btn" onclick="loadTunnels()">Refresh</button>
+      </div>
+      <div id="tunnelOut" style="font-size:13px;line-height:1.8"><div class="muted2">No tunnel generated yet.</div></div>
+    </div>
+  </div>
 </main>
 </div>
 <script>
 const vmId=<%= currentVm.id %>;
 async function power(action){ try{ await VP.api(`/server/${vmId}/power`,{method:'POST',body:{action}}); VP.toast(`Command sent: ${action}`,'success'); setTimeout(refresh,800); }catch(e){VP.toast(e.message,'error');} }
 function bar(el,n){ n=Math.max(0,Math.min(100,Number(n||0))); el.style.width=n+'%'; el.style.background=n>90?'var(--red)':n>70?'var(--yellow)':'#fff'; }
+function setPowerButtons(status){
+  const running = status === 'running';
+  const bStart=document.getElementById('btnStart');
+  const bRestart=document.getElementById('btnRestart');
+  const bStop=document.getElementById('btnStop');
+  const bKill=document.getElementById('btnKill');
+  if(bStart) bStart.style.display = running ? 'none' : '';
+  if(bRestart) bRestart.style.display = running ? '' : 'none';
+  if(bStop) bStop.style.display = running ? '' : 'none';
+  if(bKill) bKill.style.display = running ? '' : 'none';
+}
 async function refresh(){ try{ const r=await VP.api(`/server/${vmId}/status`); const s=r.stats||r;
-  const sb=document.getElementById('statusBadge'); sb.className='badge '+(s.status==='running'?'badge-green':s.status==='suspended'?'badge-red':'badge-gray'); sb.textContent=s.status;
+  const status = s.status || 'stopped';
+  const sb=document.getElementById('statusBadge'); sb.className='badge '+(status==='running'?'badge-green':status==='suspended'?'badge-red':'badge-gray'); sb.textContent=status;
+  setPowerButtons(status);
   const cpu=Number(s.cpu?.percent||0); cpuVal.textContent=cpu.toFixed(1)+'%'; cpuMeta.textContent=`${s.cpu?.cpus||<%=currentVm.cpus%>} vCPU`; bar(cpuBar,cpu);
   const mu=Number(s.memory?.used_mb||0), mt=Number(s.memory?.total_mb||1), mp=Number(s.memory?.percent||(mu/mt*100)); memVal.textContent=(mu/1024).toFixed(2)+' GB'; memMeta.textContent=`of ${(mt/1024).toFixed(1)} GB`; bar(memBar,mp);
   const du=Number(s.disk?.actual_mb||0), dp=Number(s.disk?.percent||0), dt=Number(s.disk?.allocated_mb||0); diskVal.textContent=(du/1024).toFixed(2)+' GB'; diskMeta.textContent=dt?`of ${(dt/1024).toFixed(1)} GB`:'<%=currentVm.disk_size%>'; bar(diskBar,dp);
   netVal.textContent='—'; netMeta.textContent=s.ports?`SSH :${s.ports.ssh}`:'';
 }catch(e){} }
+async function genPinggy(){
+  const btn=document.getElementById('btnPinggy'); const out=document.getElementById('tunnelOut');
+  btn.disabled=true; btn.textContent='Generating...';
+  try{
+    const r=await VP.api(`/server/${vmId}/tunnel/pinggy`,{method:'POST'});
+    const cmd = r.ssh_command || ('ssh root@' + r.url.replace('tcp://','').split(':')[0] + ' -p ' + r.url.split(':').pop());
+    out.innerHTML = `<div><span class="muted">Pinggy SSH:</span> <code style="user-select:all">${cmd}</code> <button class="btn btn-sm" onclick="navigator.clipboard.writeText('${cmd.replace(/'/g,"\'")}')">Copy</button></div>`;
+    VP.toast('Pinggy tunnel ready','success');
+  }catch(e){ out.innerHTML = `<div style="color:#fca5a5">${e.message||'Failed'}</div>`; VP.toast(e.message,'error'); }
+  finally{ btn.disabled=false; btn.textContent='Generate Pinggy TCP (SSH :22)'; }
+}
+async function genSshx(){
+  const btn=document.getElementById('btnSshx'); const out=document.getElementById('tunnelOut');
+  btn.disabled=true; btn.textContent='Generating...';
+  try{
+    const r=await VP.api(`/server/${vmId}/tunnel/sshx`,{method:'POST'});
+    out.innerHTML = `<div><span class="muted">SSHX:</span> <a href="${r.url}" target="_blank" style="color:#fff;text-decoration:underline">${r.url}</a> <button class="btn btn-sm" onclick="navigator.clipboard.writeText('${r.url}')">Copy</button></div>`;
+    VP.toast('SSHX link ready','success');
+  }catch(e){ out.innerHTML = `<div style="color:#fca5a5">${e.message||'Failed'}</div>`; VP.toast(e.message,'error'); }
+  finally{ btn.disabled=false; btn.textContent='Generate SSHX Link'; }
+}
+async function loadTunnels(){
+  try{
+    const r=await VP.api(`/server/${vmId}/tunnel/status`);
+    const parts=[];
+    if(r.pinggy){
+      const host=r.pinggy.replace('tcp://','').split(':')[0];
+      const port=r.pinggy.split(':').pop();
+      const cmd=`ssh root@${host} -p ${port}`;
+      parts.push(`<div><span class="muted">Pinggy SSH:</span> <code style="user-select:all">${cmd}</code> <button class="btn btn-sm" onclick="navigator.clipboard.writeText('${cmd}')">Copy</button></div>`);
+    }
+    if(r.sshx) parts.push(`<div style="margin-top:8px"><span class="muted">SSHX:</span> <a href="${r.sshx}" target="_blank" style="color:#fff;text-decoration:underline">${r.sshx}</a> <button class="btn btn-sm" onclick="navigator.clipboard.writeText('${r.sshx}')">Copy</button></div>`);
+    if(parts.length) document.getElementById('tunnelOut').innerHTML = parts.join('');
+  }catch(e){}
+}
+loadTunnels();
 refresh(); setInterval(refresh, 10000);
 </script>
 <%- include('../../partials/foot') %>

@@ -86,7 +86,7 @@ const defaultSettings = {
   'update.auto_check': '1',
   'update.backup_before': '1',
   'update.auto_pm2_restart': '1',
-  'update.repo': 'nobita329/vpanel-pro',
+  'update.repo': 'froggylive/vpanel-pro',
   'update.last_checked': '',
   'update.latest_version': '',
   'update.available': '0',
@@ -131,7 +131,7 @@ const defaultSettings = {
     ['Arch Linux','arch','latest','https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2','arch','root'],
     ['Oracle Linux 9','oracle','9','https://yum.oracle.com/templates/OracleLinux/OL9/u4/x86_64/OL9U4_x86_64-kvm-b234.qcow2','oracle','cloud-user']
   ]),
-  'vm.template_repo': 'https://github.com/nobita329/Template.git',
+  'vm.template_repo': 'https://github.com/froggylive/Template.git',
   'user.default_cpu_cores': '8',
   'user.default_ram_mb': '8192',
   'user.default_disk_gb': '100',
@@ -203,7 +203,7 @@ async function initDb() {
     'billing_plans', 'billing_invoices', 'billing_coupons',
     'support_tickets', 'support_messages', 'announcements', 'docs_pages', 'orders', 'transactions',
     'update_history', 'quotas', 'templates', 'user_sessions',
-    'nodes', 'node_allocations', 'locations'
+    'nodes', 'node_allocations', 'locations', 'node_tasks'
   ];
   for (const name of names) {
     collections[name] = dbInstance.collection(name);
@@ -243,6 +243,13 @@ async function initDb() {
       collections.firewall_rules.createIndex({ id: 1 }, { unique: true }),
       collections.port_forwards.createIndex({ id: 1 }, { unique: true }),
       collections.api_keys.createIndex({ key: 1 }, { unique: true }),
+      collections.nodes.createIndex({ id: 1 }, { unique: true }),
+      collections.nodes.createIndex({ agent_token: 1 }, { sparse: true }),
+      collections.node_allocations.createIndex({ id: 1 }, { unique: true }),
+      collections.node_allocations.createIndex({ node_id: 1 }),
+      collections.locations.createIndex({ id: 1 }, { unique: true }),
+      collections.node_tasks.createIndex({ id: 1 }, { unique: true }),
+      collections.node_tasks.createIndex({ node_id: 1, status: 1 }),
       collections.webhooks.createIndex({ id: 1 }, { unique: true }),
       collections.audit_events.createIndex({ timestamp: -1 }),
       collections.billing_plans.createIndex({ id: 1 }, { unique: true }),

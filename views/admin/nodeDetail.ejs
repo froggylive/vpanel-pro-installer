@@ -1,9 +1,8 @@
 <%- include('../partials/head', { title: (node && node.name ? node.name : 'Node') + ' - Admin' }) %>
-<%- include('../partials/ambient') %>
+<%- include('../partials/sidebar', { activePage:'admin-nodes', navArea:'admin' }) %>
 <div class="main-wrap">
-<%- include('../partials/topbar') %>
+<%- include('../partials/topbar', { breadcrumbs:[{label:'Admin',href:'/admin'},{label:'Nodes',href:'/admin/nodes'},{label:(node && node.name ? node.name : 'Node')}] }) %>
 <main class="content">
-<%- include('../partials/sidebar') %>
 
 <%
   const n = (typeof node !== 'undefined' && node) || {};
@@ -52,9 +51,9 @@
 
     <!-- Quick Actions -->
     <div class="flex" style="gap:8px;flex-wrap:wrap">
-      <button type="button" class="btn btn-sm btn-green" onclick="wingsAction('start')">Start Wings</button>
-      <button type="button" class="btn btn-sm" onclick="wingsAction('restart')">Restart Wings</button>
-      <button type="button" class="btn btn-sm btn-danger" onclick="wingsAction('stop')">Stop Wings</button>
+      <button type="button" class="btn btn-sm btn-green" onclick="wingsAction('start')">Start Agent</button>
+      <button type="button" class="btn btn-sm" onclick="wingsAction('restart')">Restart Agent</button>
+      <button type="button" class="btn btn-sm btn-danger" onclick="wingsAction('stop')">Stop Agent</button>
       <a class="btn btn-sm" href="/admin/nodes/new">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13" style="vertical-align:-2px;margin-right:3px"><path d="M12 5v14M5 12h14"/></svg>
         New Node
@@ -62,35 +61,20 @@
     </div>
   </div>
 
-  <!-- Pterodactyl-Style Sub-Navigation Tabs matching view/*.blade.php -->
-  <div style="margin-bottom:20px;border-bottom:1px solid var(--border);display:flex;gap:4px;overflow-x:auto;padding-bottom:1px">
+  <!-- Node tabs -->
+  <div class="tabs" style="margin-bottom:20px">
     <button type="button" class="tab-btn active" id="nodeTabNav-about" onclick="switchNodeTab('about')">About</button>
     <button type="button" class="tab-btn" id="nodeTabNav-settings" onclick="switchNodeTab('settings')">Settings</button>
     <button type="button" class="tab-btn" id="nodeTabNav-configuration" onclick="switchNodeTab('configuration')">Configuration</button>
     <button type="button" class="tab-btn" id="nodeTabNav-allocation" onclick="switchNodeTab('allocation')">Allocation (<%= allocList.length %>)</button>
     <button type="button" class="tab-btn" id="nodeTabNav-servers" onclick="switchNodeTab('servers')">Servers (<%= serverList.length %>)</button>
-    <button type="button" class="tab-btn" id="nodeTabNav-stats" onclick="switchNodeTab('stats')">Wings Stats</button>
+    <button type="button" class="tab-btn" id="nodeTabNav-stats" onclick="switchNodeTab('stats')">Agent Stats</button>
     <button type="button" class="tab-btn" id="nodeTabNav-logs" onclick="switchNodeTab('logs')">Logs</button>
     <button type="button" class="tab-btn" id="nodeTabNav-backups" onclick="switchNodeTab('backups')">Backups</button>
   </div>
 
   <style>
-    .tab-btn {
-      background: transparent;
-      border: none;
-      border-bottom: 2px solid transparent;
-      color: var(--text-muted);
-      font-weight: 600;
-      font-size: 13.5px;
-      padding: 9px 16px;
-      cursor: pointer;
-      border-radius: 6px 6px 0 0;
-      transition: all 0.15s ease;
-      white-space: nowrap;
-    }
-    .tab-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.03); }
-    .tab-btn.active { color: #fff; border-bottom-color: #fff; background: rgba(99, 102, 241, 0.06); }
-    .node-progress-track { height: 8px; background: rgba(255, 255, 255, 0.08); border-radius: 99px; overflow: hidden; margin-top: 8px; }
+    .node-progress-track { height: 6px; background: #1f1f23; border-radius: 99px; overflow: hidden; margin-top: 8px; }
     .node-progress-fill { height: 100%; border-radius: 99px; transition: width 0.4s ease; }
   </style>
 
@@ -331,14 +315,22 @@
               </div>
             </div>
 
-            <button type="submit" class="btn btn-primary mt-2" style="width:100%">Save Node Settings</button>
           </div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;margin-top:20px">
+        <button type="submit" class="btn btn-primary">Save Node Settings</button>
+      </div>
 
-          <!-- Danger Zone: Delete Node -->
-          <div class="card" style="border:1px solid rgba(239,68,68,0.4);background:rgba(239,68,68,0.02)">
-            <div class="card-title mb-2" style="color:#ef4444;font-size:16px">Delete Node</div>
-            <p class="muted text-sm mb-3">Deleting a node will remove it from the panel. All servers installed on this node must first be transferred or deleted.</p>
-            <button type="button" class="btn btn-danger" onclick="deleteNodeAction()" style="width:100%">
+      <!-- Danger Zone: Delete Node (full-width, normal flow) -->
+      <div class="card mt-4" style="border:1px solid rgba(239,68,68,0.4);background:rgba(239,68,68,0.04);margin-top:20px;position:relative;z-index:1;overflow:visible">
+        <div class="card-b" style="display:flex;align-items:flex-start;justify-content:space-between;gap:20px;flex-wrap:wrap">
+          <div style="min-width:0;flex:1 1 280px">
+            <div class="card-title mb-2" style="color:#ef4444;font-size:16px;margin:0 0 8px 0">Delete Node</div>
+            <p class="muted text-sm" style="margin:0;line-height:1.7">Deleting a node will remove it from the panel. All servers installed on this node must first be transferred or deleted.</p>
+          </div>
+          <div style="flex:0 0 auto;display:flex;align-items:center">
+            <button type="button" class="btn btn-danger" onclick="deleteNodeAction()" style="min-width:180px">
               Delete This Node
             </button>
           </div>
@@ -347,60 +339,62 @@
     </form>
   </div>
 
-  <!-- ==================== TAB 3: CONFIGURATION (matching view/configuration.blade.php) ==================== -->
+  <!-- ==================== TAB 3: CONFIGURATION (WardenHost Node Agent) ==================== -->
   <div id="nodeTabContent-configuration" class="node-tab-content" style="display:none">
     <div class="grid grid-2" style="gap:20px;align-items:start">
-      <!-- 1. YAML Configuration File -->
       <div class="card">
         <div class="flex-between mb-3">
           <div class="card-t" style="margin:0;display:flex;align-items:center;gap:8px">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-            Configuration File (config.yml)
+            Node Agent Configuration
           </div>
           <button type="button" class="btn btn-sm" onclick="copyYamlConfig()">Copy Config</button>
         </div>
         <p class="muted text-sm mb-3">
-          Place this file in your daemon root directory (usually <code>/etc/pterodactyl/config.yml</code>).
+          The WardenHost Node Agent connects this node to the panel. Install it on an Ubuntu/Debian server (root required).
         </p>
-        <pre id="yamlCode" style="background:#0e1117;border:1px solid var(--border);border-radius:8px;padding:14px;color:#e2e8f0;font-size:12px;overflow-x:auto;user-select:all;max-height:360px">debug: false
-uuid: "<%= n.token_id || 'vpanel-node-1' %>"
-token_id: "<%= n.token_id || 'vpanel-node-1' %>"
-token: "<%= n.token || 'vpanel-node-secret' %>"
-api:
-  host: "0.0.0.0"
-  port: <%= n.daemonListen || 8080 %>
-  ssl:
-    enabled: <%= n.scheme === 'https' %>
-    cert: "/etc/letsencrypt/live/<%= n.fqdn %>/fullchain.pem"
-    key: "/etc/letsencrypt/live/<%= n.fqdn %>/privkey.pem"
-  upload_limit: 100
-system:
-  root_directory: "/var/lib/pterodactyl"
-  data: "<%= n.daemonBase || '/var/lib/pterodactyl/volumes' %>"
-  archive_directory: "/var/lib/pterodactyl/archives"
-  backup_directory: "/var/lib/pterodactyl/backups"
-  sftp:
-    bind_port: <%= n.daemonSFTP || 2022 %>
-remote: "<%= n.scheme %>://<%= n.fqdn %>:3001"</pre>
+        <pre id="yamlCode" style="background:#0e1117;border:1px solid var(--border);border-radius:8px;padding:14px;color:#e2e8f0;font-size:12px;overflow-x:auto;user-select:all;max-height:360px">{
+  "panel_url": "<%= (settings && settings['panel.url']) || '' %>",
+  "node_id": <%= n.id %>,
+  "node_name": "<%= n.name %>",
+  "agent_token": "<%= n.agent_token || '' %>",
+  "agent_secret": "<%= n.agent_secret || '' %>"
+}</pre>
+        <div class="muted text-sm mt-3" style="font-size:12px">
+          <div><strong>Status:</strong> <span class="<%= n.online ? 'text-green' : 'muted' %>"><%= n.online ? 'Online' : (n.last_heartbeat_at ? 'Offline' : 'Pending enrollment') %></span></div>
+          <div><strong>Last heartbeat:</strong> <%= n.last_heartbeat_at || 'Never' %></div>
+          <div><strong>Agent version:</strong> <%= n.agent_version || 'Not installed' %></div>
+          <div><strong>Capabilities:</strong> <%= n.capabilities ? Object.keys(n.capabilities).filter(k=>n.capabilities[k]).join(', ') || 'Unknown' : 'Unknown' %></div>
+        </div>
       </div>
 
-      <!-- 2. Auto-Deploy Single Command Generator -->
       <div class="card">
         <div class="card-title mb-3" style="display:flex;align-items:center;gap:8px">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-          Auto-Deploy Command
+          Install WardenHost Node Agent
         </div>
         <p class="muted text-sm mb-4">
-          Click below to generate a secure auto-configuration deployment command for Wings.
+          Run this command on the target Linux node (Ubuntu/Debian) as root. It installs the agent, registers the node, and starts the heartbeat service.
         </p>
         <button type="button" class="btn btn-primary" onclick="generateAutoDeployToken()" style="width:100%;margin-bottom:16px">
-          Generate Deploy Token
+          Generate Install Command
         </button>
 
         <div id="deployCmdBox" style="display:none;background:rgba(16,185,129,0.06);border:1px solid rgba(16,185,129,0.3);border-radius:10px;padding:16px">
-          <div style="font-weight:700;color:#10b981;font-size:13px;margin-bottom:6px">Run this command on your node host:</div>
+          <div style="font-weight:700;color:#10b981;font-size:13px;margin-bottom:6px">Run this on the node server:</div>
           <code id="deployCmdText" style="display:block;background:#000;padding:10px 12px;border-radius:6px;font-size:11.5px;color:#38bdf8;user-select:all;word-break:break-all"></code>
           <button type="button" class="btn btn-sm btn-green mt-3" onclick="copyDeployCmd()" style="padding:4px 12px">Copy Command</button>
+        </div>
+
+        <div style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.07)">
+          <div class="muted text-sm font-bold mb-2">What the agent does</div>
+          <ul class="muted text-sm" style="margin:0;padding-left:18px;line-height:1.8">
+            <li>Enrolls the node securely with a one-time token</li>
+            <li>Sends real-time heartbeat & resource stats (CPU/RAM/Disk/Network)</li>
+            <li>Reports Docker/LXC capabilities</li>
+            <li>Executes panel tasks (container lifecycle) on this node</li>
+            <li>Runs as a systemd service (<code>warden-node-agent</code>)</li>
+          </ul>
         </div>
       </div>
     </div>

@@ -2,9 +2,202 @@
 <%- include('../partials/sidebar', { activePage:'admin-locations', navArea:'admin' }) %>
 <div class="main-wrap"><%- include('../partials/topbar', { breadcrumbs:[{label:'Admin',href:'/admin'},{label:'Locations'}] }) %>
 <main class="content">
-  <div class="page-head"><div><h1 class="page-title">Locations</h1><p class="page-sub">Locations derived from configured nodes.</p></div><a href="/admin/nodes/create" class="btn btn-primary">Add Node</a></div>
-  <div class="card"><div class="table-wrap"><table><thead><tr><th>Location</th><th>Nodes</th><th>Total RAM</th><th>Total Disk</th></tr></thead><tbody>
-    <% if(!locations.length){ %><tr><td colspan="4"><div class="table-empty">No locations found. Add nodes with location values.</div></td></tr><% } %>
-    <% locations.forEach(l=>{ %><tr><td style="font-weight:500"><%= l.name %></td><td><%= l.nodes.length %></td><td class="muted"><%= l.nodes.reduce((a,n)=>a+Number(n.memory||n.ram||0),0) %> MB</td><td class="muted"><%= l.nodes.reduce((a,n)=>a+Number(n.disk||0),0) %> GB</td></tr><% }) %>
-  </tbody></table></div></div>
-</main></div><%- include('../partials/foot') %>
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">Locations</h1>
+      <p class="page-sub">Manage deployment locations. Type a country code (e.g. IN, US, DE) to auto-fill the flag.</p>
+    </div>
+    <div class="page-actions">
+      <button class="btn btn-primary" onclick="openCreateLocation()">Create Location</button>
+    </div>
+  </div>
+
+  <div id="createLocModal" class="modal-overlay" style="display:none" onclick="if(event.target===this)closeCreateLocation()">
+    <div class="modal" style="max-width:560px">
+      <h3>Create Location</h3>
+      <p class="muted" style="margin-bottom:16px">Type a country code (e.g. IN, US, DE) to auto-fill the flag and country name.</p>
+      <form id="createLocationForm" onsubmit="return createLocation(event)">
+        <div class="form-row">
+          <div class="form-group">
+            <label>Country Code</label>
+            <input id="locCode" name="country_code" placeholder="e.g. IN" maxlength="8" oninput="onCodeInput(this.value)" style="text-transform:uppercase" />
+            <div class="hint">2-letter code auto-detects flag and name.</div>
+          </div>
+          <div class="form-group">
+            <label>Flag</label>
+            <input id="locFlag" name="flag" placeholder="Auto" maxlength="16" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Location Name</label>
+          <input id="locName" name="name" placeholder="e.g. India, Mumbai" required />
+        </div>
+        <div class="form-group">
+          <label>Description (optional)</label>
+          <input id="locDesc" name="description" placeholder="Optional note" />
+        </div>
+        <div style="margin-bottom:16px">
+          <div class="muted2" style="font-size:12px;margin-bottom:8px">Quick select</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px" id="quickCodes"></div>
+        </div>
+        <div class="modal-actions" style="justify-content:space-between;align-items:center">
+          <span id="locPreview" style="font-size:20px"></span>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn" onclick="closeCreateLocation()">Cancel</button>
+            <button class="btn btn-primary" type="submit">Create Location</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <div class="card-h"><div class="card-t">All Locations</div><span class="muted2" style="font-size:12px"><%= locations.length %> total</span></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Location</th><th>Country Code</th><th>Nodes</th><th>Total RAM</th><th>Total Disk</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody>
+        <% if(!locations.length){ %><tr><td colspan="6"><div class="table-empty">No locations found. Create one above.</div></td></tr><% } %>
+        <% locations.forEach(l=>{ %>
+          <tr id="loc-row-<%= l.id || ('d-' + l.name) %>">
+            <td style="font-weight:500">
+              <% const _cc = String(l.country_code||'').toLowerCase() === 'uk' ? 'gb' : String(l.country_code||'').toLowerCase(); %>
+              <% if (_cc && /^[a-z]{2}$/.test(_cc)) { %>
+                <img src="https://flagcdn.com/24x18/<%= _cc %>.png" alt="<%= l.country_code %>" style="width:24px;height:18px;object-fit:cover;border-radius:2px;margin-right:8px;vertical-align:middle;border:1px solid rgba(255,255,255,.1)" onerror="this.style.display='none';this.nextElementSibling.style.display='inline'" />
+                <span style="font-size:18px;margin-right:8px;display:none"><%= l.flag || '' %></span>
+              <% } else { %>
+                <span style="font-size:18px;margin-right:8px"><%= l.flag || '' %></span>
+              <% } %>
+              <span><%= l.name %></span>
+              <% if (l.description) { %><div class="muted2" style="font-size:12px;margin-top:2px"><%= l.description %></div><% } %>
+            </td>
+            <td class="muted"><%= l.country_code || '—' %></td>
+            <td><%= (l.nodes||[]).length %></td>
+            <td class="muted"><%= (l.nodes||[]).reduce((a,n)=>a+Number(n.memory||n.ram||n.memory_mb||0),0) %> MB</td>
+            <td class="muted"><%= (l.nodes||[]).reduce((a,n)=>a+Number(n.disk||n.disk_gb||0),0) %> GB</td>
+            <td style="text-align:right">
+              <% if (l.id) { %>
+                <button class="btn btn-sm" onclick='editLocation(<%- JSON.stringify({id:l.id,name:l.name,country_code:l.country_code||"",flag:l.flag||"",description:l.description||""}) %>)'>Edit</button>
+                <button class="btn btn-sm btn-danger" onclick="deleteLocation(<%= l.id %>, '<%= String(l.name).replace(/'/g, "\\'") %>')">Delete</button>
+              <% } else { %>
+                <span class="muted2" style="font-size:12px">From nodes</span>
+              <% } %>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table></div>
+  </div>
+
+  <!-- Edit modal -->
+  <div id="editLocModal" class="modal-overlay" style="display:none">
+    <div class="modal">
+      <h3>Edit Location</h3>
+      <form id="editLocationForm" onsubmit="return saveLocationEdit(event)">
+        <input type="hidden" id="editLocId" />
+        <div class="form-row">
+          <div class="form-group"><label>Country Code</label><input id="editLocCode" maxlength="8" style="text-transform:uppercase" oninput="onEditCodeInput(this.value)" /></div>
+          <div class="form-group"><label>Flag</label><input id="editLocFlag" maxlength="16" /></div>
+        </div>
+        <div class="form-group"><label>Location Name</label><input id="editLocName" required /></div>
+        <div class="form-group"><label>Description</label><input id="editLocDesc" /></div>
+        <div class="modal-actions">
+          <button type="button" class="btn" onclick="closeEditLocation()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</main></div>
+
+<script>
+const COUNTRY_MAP = {
+  IN:'India', US:'United States', GB:'United Kingdom', UK:'United Kingdom', CA:'Canada', AU:'Australia', DE:'Germany', FR:'France', NL:'Netherlands', SG:'Singapore', JP:'Japan', KR:'South Korea', BR:'Brazil', RU:'Russia', CN:'China', HK:'Hong Kong', TW:'Taiwan', ID:'Indonesia', MY:'Malaysia', TH:'Thailand', VN:'Vietnam', PH:'Philippines', PK:'Pakistan', BD:'Bangladesh', AE:'UAE', SA:'Saudi Arabia', TR:'Turkey', IT:'Italy', ES:'Spain', PL:'Poland', SE:'Sweden', NO:'Norway', FI:'Finland', DK:'Denmark', CH:'Switzerland', AT:'Austria', IE:'Ireland', PT:'Portugal', CZ:'Czechia', RO:'Romania', UA:'Ukraine', ZA:'South Africa', NG:'Nigeria', EG:'Egypt', KE:'Kenya', MX:'Mexico', AR:'Argentina', CL:'Chile', CO:'Colombia', NZ:'New Zealand'
+};
+function flagFromCode(code){
+  code = String(code||'').trim().toUpperCase();
+  if (code === 'UK') code = 'GB';
+  if (!/^[A-Z]{2}$/.test(code)) return '';
+  return String.fromCodePoint(127397 + code.charCodeAt(0)) + String.fromCodePoint(127397 + code.charCodeAt(1));
+}
+function flagImg(code, w=24, h=18){
+  code = String(code||'').trim().toLowerCase();
+  if (code === 'uk') code = 'gb';
+  if (!/^[a-z]{2}$/.test(code)) return '';
+  return `<img src="https://flagcdn.com/${w}x${h}/${code}.png" alt="${code.toUpperCase()}" style="width:${w}px;height:${h}px;object-fit:cover;border-radius:2px;vertical-align:middle;border:1px solid rgba(255,255,255,.1)">`;
+}
+function onCodeInput(v){
+  const code = String(v||'').trim().toUpperCase();
+  document.getElementById('locCode').value = code;
+  const flag = flagFromCode(code);
+  if (flag) document.getElementById('locFlag').value = flag;
+  const name = COUNTRY_MAP[code] || (code === 'UK' ? 'United Kingdom' : '');
+  const nameEl = document.getElementById('locName');
+  if (name && (!nameEl.value || Object.values(COUNTRY_MAP).includes(nameEl.value) || nameEl.value === 'United Kingdom')) nameEl.value = name;
+  const img = flagImg(code, 28, 20);
+  document.getElementById('locPreview').innerHTML = img ? (img + ' <span style="font-size:14px;margin-left:6px;vertical-align:middle">' + (name || code) + '</span>') : '';
+}
+function onEditCodeInput(v){
+  const code = String(v||'').trim().toUpperCase();
+  document.getElementById('editLocCode').value = code;
+  const flag = flagFromCode(code);
+  if (flag) document.getElementById('editLocFlag').value = flag;
+  const name = COUNTRY_MAP[code] || (code === 'UK' ? 'United Kingdom' : '');
+  const nameEl = document.getElementById('editLocName');
+  if (name && (!nameEl.value || Object.values(COUNTRY_MAP).includes(nameEl.value) || nameEl.value === 'United Kingdom')) nameEl.value = name;
+}
+async function createLocation(e){
+  e.preventDefault();
+  const body = { name: document.getElementById('locName').value.trim(), country_code: document.getElementById('locCode').value.trim().toUpperCase(), flag: document.getElementById('locFlag').value.trim(), description: document.getElementById('locDesc').value.trim() };
+  if (!body.name) return false;
+  const r = await fetch('/admin/locations', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  const d = await r.json().catch(()=>({}));
+  if (!r.ok) { alert(d.error || 'Failed to create location'); return false; }
+  location.reload();
+  return false;
+}
+function editLocation(loc){
+  document.getElementById('editLocId').value = loc.id;
+  document.getElementById('editLocCode').value = loc.country_code || '';
+  document.getElementById('editLocFlag').value = loc.flag || '';
+  document.getElementById('editLocName').value = loc.name || '';
+  document.getElementById('editLocDesc').value = loc.description || '';
+  document.getElementById('editLocModal').style.display = 'grid';
+}
+function closeEditLocation(){ document.getElementById('editLocModal').style.display = 'none'; }
+async function saveLocationEdit(e){
+  e.preventDefault();
+  const id = document.getElementById('editLocId').value;
+  const body = { name: document.getElementById('editLocName').value.trim(), country_code: document.getElementById('editLocCode').value.trim().toUpperCase(), flag: document.getElementById('editLocFlag').value.trim(), description: document.getElementById('editLocDesc').value.trim() };
+  const r = await fetch('/admin/locations/' + id + '/edit', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  const d = await r.json().catch(()=>({}));
+  if (!r.ok) { alert(d.error || 'Failed to update location'); return false; }
+  location.reload();
+  return false;
+}
+async function deleteLocation(id, name){
+  if (!confirm('Delete location "' + name + '"?')) return;
+  const r = await fetch('/admin/locations/' + id + '/delete', { method:'POST', headers:{'Content-Type':'application/json'} });
+  const d = await r.json().catch(()=>({}));
+  if (!r.ok) { alert(d.error || 'Failed to delete location'); return; }
+  location.reload();
+}
+function openCreateLocation(){
+  document.getElementById('createLocModal').style.display='grid';
+  setTimeout(()=>document.getElementById('locCode').focus(), 50);
+}
+function closeCreateLocation(){
+  document.getElementById('createLocModal').style.display='none';
+}
+(function(){
+  const quick = ['IN','US','GB','DE','SG','NL','FR','CA','AU','JP'];
+  const el = document.getElementById('quickCodes');
+  quick.forEach(code => {
+    const b = document.createElement('button');
+    b.type='button'; b.className='btn btn-sm';
+    b.innerHTML = flagImg(code,20,14) + '<span style="margin-left:6px;vertical-align:middle">' + code + '</span>'; b.style.display='inline-flex'; b.style.alignItems='center';
+    b.onclick = () => { onCodeInput(code); };
+    el.appendChild(b);
+  });
+})();
+</script>
+<%- include('../partials/foot') %>
