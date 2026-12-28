@@ -340,7 +340,29 @@ EOF
     })().catch((err) => { console.error('[✖] Admin setup error: ' + err.message); process.exit(1); });
   "
 
-  # Step 9: Setup PM2 Daemon
+  # Step 9: Firewall / Ports
+  log_info "Step 9/9: Configuring firewall ports (3001/3002)..."
+  if command -v ufw >/dev/null 2>&1; then
+    ufw allow 3001/tcp >/dev/null 2>&1 || true
+    ufw allow 3002/tcp >/dev/null 2>&1 || true
+    ufw allow 22/tcp >/dev/null 2>&1 || true
+    if ufw status 2>/dev/null | grep -qi "Status: active"; then
+      log_info "UFW active: allowed 3001/tcp and 3002/tcp"
+    else
+      log_info "UFW detected (not active). Ports 3001/3002 rule added."
+    fi
+  fi
+  if command -v iptables >/dev/null 2>&1; then
+    iptables -C INPUT -p tcp --dport 3001 -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport 3001 -j ACCEPT 2>/dev/null || true
+    iptables -C INPUT -p tcp --dport 3002 -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport 3002 -j ACCEPT 2>/dev/null || true
+  fi
+  if command -v firewall-cmd >/dev/null 2>&1; then
+    firewall-cmd --permanent --add-port=3001/tcp >/dev/null 2>&1 || true
+    firewall-cmd --permanent --add-port=3002/tcp >/dev/null 2>&1 || true
+    firewall-cmd --reload >/dev/null 2>&1 || true
+  fi
+
+  # Step 10: Setup PM2 Daemon
   if [ "$USE_PM2" -eq 1 ]; then
     if ! command -v pm2 >/dev/null 2>&1; then
       log_info "Installing PM2 Process Manager globally..."
