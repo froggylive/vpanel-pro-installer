@@ -294,8 +294,12 @@ async function getNodeLiveStats(nodeId = 1) {
 
 // ── Node Database Layer & Pterodactyl Suite Integration ─────────────────────
 
+let _defaultsEnsured = false;
+let _defaultsEnsuredAt = 0;
 async function ensureDefaults() {
   if (!collections.locations) return;
+  // Fast path: only do full checks occasionally
+  if (_defaultsEnsured && (Date.now() - _defaultsEnsuredAt) < 60000) return;
 
   // 1. Ensure default Location
   const locCount = await collections.locations.countDocuments();
@@ -308,18 +312,20 @@ async function ensureDefaults() {
     });
   }
 
-  // Backfill agent fields for existing nodes
-  try {
-    const missing = await collections.nodes.find({ $or: [{ agent_token: { $exists: false } }, { agent_token: null }, { enroll_token: { $exists: false } }, { enroll_token: null }] }).toArray();
-    for (const n of missing) {
-      const $set = { updated_at: new Date().toISOString() };
-      if (!n.agent_token) $set.agent_token = genToken('node');
-      if (!n.agent_secret) $set.agent_secret = genToken('secret');
-      if (!n.enroll_token) $set.enroll_token = genToken('enroll');
-      if (!n.agent_status) $set.agent_status = n.last_heartbeat_at ? 'online' : 'pending';
-      await collections.nodes.updateOne({ id: n.id }, { $set });
-    }
-  } catch (_) {}
+  // Backfill agent fields for existing nodes (one-time per process)
+  if (!_defaultsEnsured) {
+    try {
+      const missing = await collections.nodes.find({ $or: [{ agent_token: { $exists: false } }, { agent_token: null }, { enroll_token: { $exists: false } }, { enroll_token: null }] }).toArray();
+      for (const n of missing) {
+        const $set = { updated_at: new Date().toISOString() };
+        if (!n.agent_token) $set.agent_token = genToken('node');
+        if (!n.agent_secret) $set.agent_secret = genToken('secret');
+        if (!n.enroll_token) $set.enroll_token = genToken('enroll');
+        if (!n.agent_status) $set.agent_status = n.last_heartbeat_at ? 'online' : 'pending';
+        await collections.nodes.updateOne({ id: n.id }, { $set });
+      }
+    } catch (_) {}
+  }
 
   // 2. Ensure default Node
   const nodeCount = await collections.nodes.countDocuments();
@@ -370,6 +376,8 @@ async function ensureDefaults() {
       await collections.node_allocations.insertMany(initialAllocations);
     }
   }
+  _defaultsEnsured = true;
+  _defaultsEnsuredAt = Date.now();
 }
 
 async function listLocations() {
