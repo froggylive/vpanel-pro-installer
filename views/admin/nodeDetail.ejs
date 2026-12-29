@@ -291,7 +291,7 @@
               </div>
               <div class="form-group mb-3">
                 <label for="sMemoryOver">Memory Over-Allocation (%)</label>
-                <input type="number" id="sMemoryOver" class="form-control" value="<%= (n.memory_overallocate === -1 ? 0 : (n.memory_overallocate || 0)) %>"/>
+                <input type="number" id="sMemoryOver" class="form-control" min="-1" step="1" value="<%= (n.memory_overallocate === -1 ? 0 : (n.memory_overallocate || 0)) %>"/>
                 <small class="muted">0 or -1 = unlimited</small>
               </div>
             </div>
@@ -303,7 +303,7 @@
               </div>
               <div class="form-group mb-3">
                 <label for="sDiskOver">Disk Over-Allocation (%)</label>
-                <input type="number" id="sDiskOver" class="form-control" value="<%= (n.disk_overallocate === -1 ? 0 : (n.disk_overallocate || 0)) %>"/>
+                <input type="number" id="sDiskOver" class="form-control" min="-1" step="1" value="<%= (n.disk_overallocate === -1 ? 0 : (n.disk_overallocate || 0)) %>"/>
                 <small class="muted">0 or -1 = unlimited</small>
               </div>
             </div>
