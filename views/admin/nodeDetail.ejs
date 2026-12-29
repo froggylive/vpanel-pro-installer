@@ -36,7 +36,7 @@
     <div>
       <h2 style="font-size:24px;font-weight:800;letter-spacing:-0.4px;margin:0;display:flex;align-items:center;gap:10px">
         <%= n.name %>
-        <span class="pill pill-green font-bold" style="font-size:11px;padding:2px 8px">● Online</span>
+        <span class="pill <%= n.online ? 'pill-green' : (n.last_heartbeat_at ? 'pill-red' : 'pill-gray') %> font-bold" style="font-size:11px;padding:2px 8px">● <%= n.online ? 'Online' : (n.last_heartbeat_at ? 'Offline' : 'Pending') %></span>
         <% if (n.public) { %>
           <span class="pill pill-blue font-bold" style="font-size:10.5px">Public</span>
         <% } else { %>
@@ -90,33 +90,39 @@
         <table style="width:100%;font-size:13px">
           <tbody>
             <tr>
-              <td class="muted" style="padding:10px 0;border-bottom:1px solid rgba(255,255,255,0.06)">Daemon Version</td>
+              <td class="muted" style="padding:10px 0;border-bottom:1px solid rgba(255,255,255,0.06)">Agent / Status</td>
               <td style="padding:10px 0;text-align:right;border-bottom:1px solid rgba(255,255,255,0.06)">
-                <code class="pill pill-green font-bold">v1.11.8 (Latest)</code>
+                <% if (n.online) { %>
+                  <code class="pill pill-green font-bold"><%= n.agent_version || 'Connected' %></code>
+                <% } else if (n.last_heartbeat_at) { %>
+                  <code class="pill pill-red font-bold">Offline</code>
+                <% } else { %>
+                  <code class="pill pill-gray font-bold">Not connected</code>
+                <% } %>
               </td>
             </tr>
             <tr>
               <td class="muted" style="padding:10px 0;border-bottom:1px solid rgba(255,255,255,0.06)">System Information</td>
               <td style="padding:10px 0;text-align:right;border-bottom:1px solid rgba(255,255,255,0.06)">
-                <span class="mono"><%= stats.os ? `${stats.os.platform} (${stats.os.arch})` : 'Linux x86_64' %></span>
+                <span class="mono"><%= (stats && stats.os && (n.online || Number(n.id) === 1)) ? `${stats.os.platform} (${stats.os.arch})` : '—' %></span>
               </td>
             </tr>
             <tr>
               <td class="muted" style="padding:10px 0;border-bottom:1px solid rgba(255,255,255,0.06)">Total CPU Threads</td>
               <td style="padding:10px 0;text-align:right;border-bottom:1px solid rgba(255,255,255,0.06)">
-                <span class="font-bold text-white"><%= stats.cpu ? stats.cpu.cores_count : 2 %> Threads</span>
+                <span class="font-bold text-white"><%= (stats && stats.cpu && (n.online || Number(n.id) === 1)) ? (stats.cpu.cores_count + ' Threads') : '—' %></span>
               </td>
             </tr>
             <tr>
               <td class="muted" style="padding:10px 0;border-bottom:1px solid rgba(255,255,255,0.06)">Hypervisor Subsystem</td>
               <td style="padding:10px 0;text-align:right;border-bottom:1px solid rgba(255,255,255,0.06)">
-                <span class="pill pill-blue"><%= stats.hypervisor ? (stats.hypervisor.kvm_support ? 'QEMU + KVM' : 'QEMU TCG') : 'QEMU' %></span>
+                <span class="pill pill-blue"><%= (stats && stats.hypervisor && (n.online || Number(n.id) === 1)) ? (stats.hypervisor.kvm_support ? 'QEMU + KVM' : 'QEMU TCG') : '—' %></span>
               </td>
             </tr>
             <tr>
               <td class="muted" style="padding:10px 0">Node Storage Root</td>
               <td style="padding:10px 0;text-align:right">
-                <code class="mono" style="font-size:11.5px"><%= n.daemonBase || '/var/lib/pterodactyl/volumes' %></code>
+                <code class="mono" style="font-size:11.5px"><%= n.daemonBase || '/var/lib/vpanel/volumes' %></code>
               </td>
             </tr>
           </tbody>
