@@ -511,7 +511,7 @@ async function createNode(data) {
     disk_overallocate: parseInt(data.disk_overallocate, 10) || 0,
     daemonListen: parseInt(data.daemonListen, 10) || 8080,
     daemonSFTP: parseInt(data.daemonSFTP, 10) || 2022,
-    daemonBase: String(data.daemonBase || config.vmsDir || '/var/lib/wardenhost').trim(),
+    daemonBase: String(data.daemonBase || config.vmsDir || '/var/lib/vpanel/volumes').trim(),
     token_id: `vpanel_node_${id}`,
     token: `vpanel_sec_${Math.random().toString(36).substring(2, 12)}`,
     // WardenHost Agent enrollment
