@@ -67,7 +67,10 @@ fi
 mkdir -p "$AGENT_DIR" "$CONFIG_DIR"
 
 echo "[warden-agent] Downloading agent..."
-curl -fsSL "${PANEL_URL%/}/api/agent/agent.js" -o "$AGENT_DIR/warden-node-agent.js"
+if ! curl -fsSL -A "Mozilla/5.0" "${PANEL_URL%/}/api/agent/agent.js" -o "$AGENT_DIR/warden-node-agent.js"; then
+  echo "[warden-agent] Panel download blocked/failed, trying GitHub fallback..."
+  curl -fsSL "https://raw.githubusercontent.com/froggylive/vpanel-pro-installer/main/scripts/warden-node-agent.js" -o "$AGENT_DIR/warden-node-agent.js"
+fi
 
 cat > "$CONFIG_DIR/config.json" <<CFG
 {
