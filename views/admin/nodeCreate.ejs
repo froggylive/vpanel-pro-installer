@@ -57,7 +57,7 @@
           <label for="nLocation">Location <span style="color:#ef4444">*</span></label>
           <select id="nLocation" class="form-control" style="width:100%;border-radius:8px">
             <% for (const loc of locList) { %>
-              <option value="<%= loc.id %>"><%= loc.long %> (<%= loc.short %>)</option>
+              <option value="<%= loc.id %>"><%= loc.flag ? (loc.flag + ' ') : '' %><%= loc.long || loc.name %><%= (loc.short || loc.country_code) ? ' (' + (loc.short || loc.country_code) + ')' : '' %></option>
             <% } %>
           </select>
         </div>

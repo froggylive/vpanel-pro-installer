@@ -382,7 +382,22 @@ async function ensureDefaults() {
 
 async function listLocations() {
   await ensureDefaults();
-  return collections.locations.find().sort({ id: 1 }).toArray();
+  const rows = await collections.locations.find().sort({ id: 1 }).toArray();
+  return rows.map(l => {
+    const name = l.name || l.long || l.short || 'Location';
+    const code = l.country_code || l.short || '';
+    const flag = l.flag || '';
+    return {
+      ...l,
+      name,
+      country_code: code,
+      flag,
+      // backward compat for old node create/detail views
+      short: l.short || code || name,
+      long: l.long || name,
+      display_name: (flag ? flag + ' ' : '') + name + (code ? ` (${code})` : ''),
+    };
+  });
 }
 
 async function createLocation(short, long) {
@@ -443,9 +458,17 @@ async function getNode(id) {
   const node = await collections.nodes.findOne({ id: Number(id) });
   if (!node) return null;
 
-  const loc = await collections.locations.findOne({ id: node.location_id }) || {
+  const rawLoc = await collections.locations.findOne({ id: node.location_id }) || {
     short: 'local',
     long: 'Local Cluster / Primary Datacenter'
+  };
+  const loc = {
+    ...rawLoc,
+    name: rawLoc.name || rawLoc.long || rawLoc.short || 'Location',
+    country_code: rawLoc.country_code || rawLoc.short || '',
+    flag: rawLoc.flag || '',
+    short: rawLoc.short || rawLoc.country_code || rawLoc.name || 'local',
+    long: rawLoc.long || rawLoc.name || 'Local Cluster / Primary Datacenter',
   };
 
   const rawVms = await collections.vms.find().toArray();
