@@ -556,9 +556,9 @@ async function updateNode(id, data) {
   if (data.behind_proxy !== undefined) updates.behind_proxy = (data.behind_proxy === '1' || data.behind_proxy === 1) ? 1 : 0;
   if (data.maintenance_mode !== undefined) updates.maintenance_mode = (data.maintenance_mode === '1' || data.maintenance_mode === 1) ? 1 : 0;
   if (data.memory !== undefined) updates.memory = parseInt(data.memory, 10);
-  if (data.memory_overallocate !== undefined) updates.memory_overallocate = parseInt(data.memory_overallocate, 10);
+  if (data.memory_overallocate !== undefined) { const v = parseInt(data.memory_overallocate, 10); updates.memory_overallocate = (v === 0 ? -1 : v); }
   if (data.disk !== undefined) updates.disk = parseInt(data.disk, 10);
-  if (data.disk_overallocate !== undefined) updates.disk_overallocate = parseInt(data.disk_overallocate, 10);
+  if (data.disk_overallocate !== undefined) { const v = parseInt(data.disk_overallocate, 10); updates.disk_overallocate = (v === 0 ? -1 : v); }
   if (data.daemonListen !== undefined) updates.daemonListen = parseInt(data.daemonListen, 10);
   if (data.daemonSFTP !== undefined) updates.daemonSFTP = parseInt(data.daemonSFTP, 10);
   if (data.daemonBase !== undefined) updates.daemonBase = String(data.daemonBase).trim();
