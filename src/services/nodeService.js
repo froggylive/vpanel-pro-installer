@@ -718,7 +718,7 @@ function generateDeployToken(node) {
   const n = node || {};
   const token = n.enroll_token || n.agent_token || '';
   const nodeId = n.id || 1;
-  const cmd = `curl -fsSL ${panelUrl()}/api/agent/install.sh | sudo bash -s -- --panel ${panelUrl()} --node ${nodeId} --token ${token}`;
+  const cmd = `curl -fsSL -A "Mozilla/5.0" ${panelUrl()}/api/agent/install.sh | sudo bash -s -- --panel ${panelUrl()} --node ${nodeId} --token ${token}`;
   return { token, node: nodeId, command: cmd, agent_token: n.agent_token, enroll_token: n.enroll_token };
 }
 
